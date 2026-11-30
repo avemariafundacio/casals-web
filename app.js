@@ -167,6 +167,12 @@ async function carregarPermisos(){
 }
 // Talleristes i voluntariat no llegeixen la taula de persones: el servidor només els dona el nom dels seus inscrits.
 async function carregarNoms(){
+  if(ME && ["dinamitzador","informador"].includes(ME.rol)){
+    // Persones d'un altre casal inscrites a activitats d'aquest casal: el servidor només en dona el nom, el número i el telèfon.
+    try{ const {data,error}=await sb.rpc("persones_vinculades"); if(error) throw error; S._noms=Object.fromEntries((data||[]).map(x=>[x.id,{id:x.id,nom:x.nom||"",cognoms:x.cognoms||"",num:x.num,tel:x.tel||"",casal:x.casal}])); }
+    catch(e){ S._noms={}; }
+    return;
+  }
   if(!ME || !["tallerista","voluntari"].includes(ME.rol)){ S._noms=null; return; }
   try{ const {data,error}=await sb.rpc("noms_inscrits"); if(error) throw error; S._noms=Object.fromEntries((data||[]).map(x=>[x.id,{id:x.id,nom:x.nom||"",cognoms:x.cognoms||"",num:x.num,tel:""}])); }
   catch(e){ S._noms={}; }
@@ -1075,8 +1081,8 @@ function fitxaSoci(id){
   const fd=o.querySelector("#fsDer"); if(fd) fd.onclick=()=>formDerivacio(id);
   const fa=o.querySelector("#fsAco"); if(fa) fa.onclick=()=>formAcollida(id);
   o.querySelector("#insSoci").onclick=()=>{ S.insProva=false;
-    const disp=D.activitats.filter(a=>a.casal===s.casal && !a.inscrits.includes(id) && !a.espera.includes(id));
-    const pinta=()=>{ overlay(hdr("Inscriure "+s.nom,"Tria l'activitat")+tipusInsHTML()+'<div class="list">'+disp.map(a=>'<div class="row"><div class="t"><b>'+esc(a.nom)+'</b><span>'+horari(a)+' · '+a.inscrits.length+'/'+a.places+'</span></div><button class="btn sm '+(a.inscrits.length<a.places?'primary':'')+'" data-a="'+a.id+'">'+(a.inscrits.length<a.places?'Inscriure':'A l\'espera')+'</button></div>').join("")+'</div>');
+    const disp=D.activitats.filter(a=>!a.inscrits.includes(id) && !a.espera.includes(id) && (!esPunt(a)||a.data>=isoAvui())).sort((p,q)=>((p.casal!==s.casal)-(q.casal!==s.casal))||ordAct(p,q));
+    const pinta=()=>{ overlay(hdr("Inscriure "+s.nom,"Tria l'activitat")+tipusInsHTML()+'<div class="list">'+disp.map(a=>'<div class="row"><div class="t"><b>'+esc(a.nom)+(a.casal!==s.casal?' <span class="chip">'+esc(casal(a.casal).curt)+'</span>':'')+'</b><span>'+horari(a)+' · '+a.inscrits.length+'/'+a.places+'</span></div><button class="btn sm '+(a.inscrits.length<a.places?'primary':'')+'" data-a="'+a.id+'">'+(a.inscrits.length<a.places?'Inscriure':'A l\'espera')+'</button></div>').join("")+'</div>');
     bindTipusIns(pinta);
     document.querySelectorAll(".modal [data-a]").forEach(b=>b.onclick=()=>{ const a=D.activitats.find(x=>x.id===b.dataset.a); const r=inscriure(a,id,S.insProva); toast((r==="inscrit"? s.nom+" inscrit/a a "+a.nom : s.nom+" a la llista d'espera (posició "+a.espera.length+")")+(S.insProva?", de prova.":".")); render(); fitxaSoci(id); }); };
     pinta();
@@ -1194,11 +1200,56 @@ function inscriureModal(aid, q){
   const full=a.inscrits.length>=a.places;
   overlay(hdr("Inscriure a "+a.nom, horari(a))+(full?'<div class="note">Activitat plena. Les noves inscripcions van a la llista d\'espera. Quan quedi una plaça, la coordinació o la professional decideix qui entra.</div>':'<div class="note">Queden '+(a.places-a.inscrits.length)+' places.</div>')+
   tipusInsHTML()+'<label class="search">'+ICON.search+'<input id="qi" type="search" placeholder="Cerca soci" value="'+esc(q)+'" aria-label="Cerca soci"></label><div class="list">'+
-  (cand.slice(0,40).map(s=>'<div class="row"><div class="who" style="flex:1"><span class="avatar">'+inicials(s)+'</span><div>'+esc(nomComplet(s))+'<small>Núm. '+s.num+'</small></div></div><button class="btn sm '+(full?'':'primary')+'" data-s="'+s.id+'">'+(full?'A l\'espera':'Inscriure')+'</button></div>').join("")||'<div class="empty">No hi ha socis per inscriure.</div>')+'</div>');
+  (cand.slice(0,40).map(s=>'<div class="row"><div class="who" style="flex:1"><span class="avatar">'+inicials(s)+'</span><div>'+esc(nomComplet(s))+'<small>Núm. '+s.num+'</small></div></div><button class="btn sm '+(full?'':'primary')+'" data-s="'+s.id+'">'+(full?'A l\'espera':'Inscriure')+'</button></div>').join("")||'<div class="empty">No hi ha socis per inscriure.</div>')+'</div>'+
+  '<div class="section-t" style="margin-top:6px">Persona d\'un altre casal</div><label class="search">'+ICON.search+'<input id="qa" type="search" placeholder="Escriu 3 lletres del nom o el número de persona" aria-label="Cerca persona d\'un altre casal"></label><div class="list" id="qaRes"></div>');
+  const qa=$("#qa"); let qaT=null; if(qa) qa.oninput=()=>{ clearTimeout(qaT); qaT=setTimeout(async()=>{ const L=(await personesAltreCasal(qa.value,a.casal)).filter(s=>!a.inscrits.includes(s.id)&&!a.espera.includes(s.id)); const box=$("#qaRes"); if(!box) return;
+    box.innerHTML=qa.value.trim().length<3?'':(L.map(s=>'<div class="row"><div class="who" style="flex:1"><span class="avatar">'+inicials(s)+'</span><div>'+esc(nomComplet(s))+'<small>Núm. '+esc(s.num||"")+' · '+esc((casal(s.casal)||{}).nom||"")+'</small></div></div><button class="btn sm '+(full?'':'primary')+'" data-s2="'+s.id+'">'+(full?'A l\'espera':'Inscriure')+'</button></div>').join("")||'<div class="empty">Cap persona de l\'altre casal amb aquesta cerca.</div>');
+    box.querySelectorAll("[data-s2]").forEach(b=>b.onclick=()=>{ const s=soci(b.dataset.s2)||L.find(x=>x.id===b.dataset.s2); const r=inscriure(a,b.dataset.s2,S.insProva); logCanvi("Inscripció d'una persona d'un altre casal",nomComplet(s)+" · "+a.nom+" ("+casal(a.casal).curt+")"); save(); toast(s.nom+(r==="inscrit"?" inscrit/a":" a la llista d'espera")+" (persona de "+((casal(s.casal)||{}).curt||"un altre casal")+")."); render(); inscriureModal(aid, $("#qi")?$("#qi").value:""); }); },250); };
   const qi=$("#qi"); qi.oninput=()=>{ const p=qi.selectionStart; inscriureModal(aid, qi.value); const n=$("#qi"); n.focus(); n.setSelectionRange(p,p); };
   bindTipusIns(()=>inscriureModal(aid, $("#qi")?$("#qi").value:""));
   document.querySelectorAll(".modal [data-s]").forEach(b=>b.onclick=()=>{ const s=soci(b.dataset.s); const r=inscriure(a,s.id,S.insProva); toast((r==="inscrit"? s.nom+" inscrit/a" : s.nom+" a la llista d'espera (posició "+a.espera.length+")")+(S.insProva?" de prova (no es cobra).":".")); render(); inscriureModal(aid, $("#qi")?$("#qi").value:""); });
 }
+/* ---------- Passar llista de diversos dies (llistes en paper) ----------
+   Graella: persones inscrites × sessions (fins a 6, les més recents fins a la data triada). Es marca qui hi era i es desa tot de cop.
+   Les sessions d'un mes tancat no es poden canviar. */
+function sessionsFins(a, fins, n){ const out=[]; if(esPunt(a)){ if(a.data<=fins) out.push(a.data); return out; }
+  let d=fins; for(let i=0;i<400&&out.length<n;i++){ if(actEnData(a,d)) out.unshift(d); if(a.dIni&&d<a.dIni) break; d=addDays(d,-1); } return out; }
+function llistaDies(aid, fins){
+  const a=D.activitats.find(x=>x.id===aid); if(!a) return; fins=fins||isoAvui(); if(fins>isoAvui()) fins=isoAvui();
+  const ses=sessionsFins(a,fins,6), tanc=d=>!!D.mesosTancats[d.slice(0,7)], ed=can("llista","E");
+  const gent=a.inscrits.slice().concat(Object.keys(D.assist).filter(k=>k.startsWith(a.id+"|")&&ses.includes(k.split("|")[1])).flatMap(k=>D.assist[k]).filter(x=>!a.inscrits.includes(x)));
+  const ids=[...new Set(gent)].filter(x=>soci(x)).sort((p,q)=>nomComplet(soci(p)).localeCompare(nomComplet(soci(q)),"ca"));
+  const prev=ses.length?addDays(ses[0],-1):null;
+  overlay(hdr("Passar llista de diversos dies",a.nom+" · "+horari(a))+
+    '<p class="note" style="margin:0">Per entrar les llistes en paper: marca qui hi era a cada sessió i prem «Desar». Només es desen les columnes que toquis. '+(ed?'':'El teu perfil només pot consultar.')+'</p>'+
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn sm" id="ldAnt"'+(prev&&sessionsFins(a,prev,1).length?'':' disabled')+'>← Sessions anteriors</button>'+(fins<isoAvui()?'<button class="btn sm" id="ldSeg">Sessions següents →</button>':'')+'<span class="chip">'+(ses.length?fdata(ses[0])+' – '+fdata(ses[ses.length-1]):'Cap sessió')+'</span></div>'+
+    (ses.length&&ids.length?'<div class="tablewrap ld-wrap"><table class="ld"><thead><tr><th class="ld-n">Persona</th>'+ses.map(d=>{ const has=!!D.assist[a.id+"|"+d]; return '<th class="ld-c'+(tanc(d)?' ld-t':'')+'" data-col="'+d+'"><span>'+DIES7[wd(d)]+'</span>'+fdata(d)+(has?'<small>desada</small>':'<small>sense llista</small>')+(tanc(d)?'<small>mes tancat</small>':ed?'<button type="button" class="btn sm ghost ld-tots" data-tots="'+d+'">Tots</button>':'')+'</th>'; }).join("")+'<th class="ld-c">Total</th></tr></thead><tbody>'+
+      ids.map(id=>{ const s=soci(id); return '<tr data-r="'+id+'"><td class="ld-n"><b>'+esc(nomComplet(s))+'</b>'+(s.casal&&s.casal!==a.casal?' <span class="chip">'+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+(deProva(a,id)?' <span class="chip warn">Prova</span>':'')+(!a.inscrits.includes(id)?' <span class="chip">Ja no hi és</span>':'')+'</td>'+
+        ses.map(d=>{ const on=(D.assist[a.id+"|"+d]||[]).includes(id); return '<td class="ld-c"><button type="button" class="ld-x" data-x="'+d+'|'+id+'" aria-pressed="'+on+'" aria-label="'+esc(nomComplet(s))+' · '+fdata(d)+'"'+(tanc(d)||!ed?' disabled':'')+'>'+(on?'✓':'')+'</button></td>'; }).join("")+'<td class="ld-c num ld-tot"></td></tr>'; }).join("")+
+      '</tbody><tfoot><tr><td class="ld-n"><b>Presents</b></td>'+ses.map(d=>'<td class="ld-c num" data-sum="'+d+'"></td>').join("")+'<td></td></tr></tfoot></table></div>'
+      :'<div class="empty">'+(ses.length?'No hi ha persones inscrites.':'No hi ha sessions fins a aquesta data.')+'</div>')+
+    '<div class="m-f"><button class="btn ghost" data-close>Tancar</button>'+(ed&&ses.length&&ids.length?'<button class="btn primary" id="ldDesa" disabled>Desar</button>':'')+'</div>');
+  { const md=$(".modal"); if(md) md.style.width="min(1040px,100%)"; const w=$(".ld-wrap"); if(w) w.scrollLeft=w.scrollWidth; }
+  const tocades=new Set();
+  const suma=()=>{ document.querySelectorAll(".modal tr[data-r]").forEach(tr=>{ tr.querySelector(".ld-tot").textContent=tr.querySelectorAll('.ld-x[aria-pressed="true"]').length; });
+    ses.forEach(d=>{ const c=document.querySelector('.modal [data-sum="'+d+'"]'); if(c) c.textContent=document.querySelectorAll('.modal .ld-x[data-x^="'+d+'|"][aria-pressed="true"]').length; });
+    document.querySelectorAll(".modal th[data-col]").forEach(th=>th.classList.toggle("ld-mod",tocades.has(th.dataset.col)));
+    const b=$("#ldDesa"); if(b){ b.disabled=!tocades.size; b.textContent=tocades.size?"Desar "+tocades.size+(tocades.size===1?" sessió":" sessions"):"Desar"; } };
+  const posa=(btn,on)=>{ btn.setAttribute("aria-pressed",String(on)); btn.textContent=on?"✓":""; tocades.add(btn.dataset.x.split("|")[0]); };
+  document.querySelectorAll(".modal .ld-x").forEach(b=>b.onclick=()=>{ posa(b,b.getAttribute("aria-pressed")!=="true"); suma(); });
+  document.querySelectorAll(".modal [data-tots]").forEach(b=>b.onclick=()=>{ const d=b.dataset.tots, bs=[...document.querySelectorAll('.modal .ld-x[data-x^="'+d+'|"]')].filter(x=>!x.disabled), tots=bs.every(x=>x.getAttribute("aria-pressed")==="true"); bs.forEach(x=>posa(x,!tots)); tocades.add(d); suma(); });
+  const nav=f=>{ if(tocades.size){ confirmar("Canvis sense desar","Hi ha "+tocades.size+" sessions marcades que no has desat. Si continues, es perdran.","Continuar sense desar",()=>llistaDies(aid,f)); } else llistaDies(aid,f); };
+  const an=$("#ldAnt"); if(an&&prev) an.onclick=()=>nav(prev);
+  const sg=$("#ldSeg"); if(sg) sg.onclick=()=>nav(addDays(fins,42)>isoAvui()?isoAvui():addDays(fins,42));
+  const ds=$("#ldDesa"); if(ds) ds.onclick=()=>{ [...tocades].forEach(d=>{ if(tanc(d)) return; const v=[...document.querySelectorAll('.modal .ld-x[data-x^="'+d+'|"][aria-pressed="true"]')].map(x=>x.dataset.x.split("|")[1]); D.assist[a.id+"|"+d]=v; });
+    logCanvi("Llistes entrades de diversos dies",a.nom+" · "+[...tocades].sort().map(fdata).join(", ")); save(); toast("Desades "+tocades.size+(tocades.size===1?" sessió":" sessions")+" de "+a.nom+"."); render(); llistaDies(aid,fins); };
+  suma();
+}
+/* Persones d'un altre casal (per inscriure-les a una activitat d'aquest casal) */
+async function personesAltreCasal(q, cs){ const t=String(q||"").trim().toLowerCase(); if(t.length<3) return [];
+  if(["direccio","supervisio"].includes(S.rol)) return D.socis.filter(s=>s.casal!==cs&&!s.baixa&&(nomComplet(s).toLowerCase().includes(t)||String(s.num)===t)).slice(0,15);
+  const {data,error}=await sb.rpc("cercar_persona_casals",{p_q:String(q).trim()}); if(error){ toast("No s'ha pogut fer la cerca: "+textError(error)); return []; }
+  S._noms=S._noms||{}; return (data||[]).filter(x=>x.casal!==cs).map(x=>(S._noms[x.id]=S._noms[x.id]||{id:x.id,nom:x.nom||"",cognoms:x.cognoms||"",num:x.num,tel:"",casal:x.casal})); }
 function darreraSessio(a){ if(esPunt(a)) return a.data; let d=isoAvui(); for(let i=0;i<35;i++){ if(actEnData(a,d)) return d; d=addDays(d,-1); } return a.dFi&&a.dFi<isoAvui()?a.dFi:d; }
 function properesSessions(a,n){ const out=[]; let d=isoAvui(); for(let i=0;i<120&&out.length<n;i++){ if(actEnData(a,d)) out.push(d); d=addDays(d,1); } return out; }
 function anularSessio(aid){
@@ -1217,12 +1268,13 @@ function llistaAct(aid){
   const a=D.activitats.find(x=>x.id===aid); const ses=darreraSessio(a), key=a.id+"|"+ses, pres=D.assist[key]||[];
   overlay(hdr(a.nom, horari(a)+" · "+sala(a.sala).nom)+
   '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap"><button class="btn sm primary" id="prLl">'+ICON.print+'Imprimir la llista</button>'+(can("activitats","M")||can("activitats","B")?(can("activitats","M")?'<button class="btn sm" id="edAct">Editar</button>'+(esPunt(a)?'':'<button class="btn sm" id="anAct">Anul·lar una sessió</button>'):'')+(can("activitats","B")?'<button class="btn sm ghost danger" id="delAct">Esborrar activitat</button>':''):'')+'</div>'+
-  '<div class="note">Passar llista de la sessió de '+DIES7[wd(ses)].toLowerCase()+' '+fdata(ses)+': '+pres.length+' de '+a.inscrits.length+' presents.</div>'+
+  '<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Passar llista de la sessió de '+DIES7[wd(ses)].toLowerCase()+' '+fdata(ses)+': '+pres.length+' de '+a.inscrits.length+' presents.</span><button class="btn sm" id="ldOpen">Llistes en paper: diversos dies</button></div>'+
   (a.extres?'<div class="note">Autocar: <b>'+a.inscrits.filter(x=>exA(a,x).au).length+'</b> · Transport adaptat: <b>'+a.inscrits.filter(x=>exA(a,x).ta).length+'</b></div>':'')+
-  '<div><div class="section-t">Inscrits ('+a.inscrits.length+'/'+a.places+')</div><div class="list">'+(a.inscrits.map((id,i)=>{const s=soci(id); const hi=pres.includes(id); return '<div class="row"><span class="num" style="width:22px;color:var(--muted)">'+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+'</b>'+(can("persones","C")?'<span class="num">'+esc(s.tel)+'</span>':'')+(a.extres?'<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button class="tog" data-ex="au|'+id+'" aria-pressed="'+!!exA(a,id).au+'">Autocar</button><button class="tog" data-ex="ta|'+id+'" aria-pressed="'+!!exA(a,id).ta+'">T. adaptat</button><input data-exc="'+id+'" value="'+esc(exA(a,id).ct||"")+'" placeholder="Persona de contacte i telèfon" aria-label="Persona de contacte de '+esc(nomComplet(s))+'" style="flex:1;min-width:160px"></span>':'')+'</div><button class="tog" data-pl="'+id+'" aria-pressed="'+hi+'">'+(hi?'Present':'Absent')+'</button><button class="btn sm ghost danger" data-b="'+id+'">Baixa</button></div>';}).join("")||'<div class="empty">Encara no hi ha inscrits.</div>')+'</div></div>'+
-  '<div><div class="section-t">Llista d\'espera ('+a.espera.length+')</div><div class="list">'+(a.espera.map((id,i)=>{const s=soci(id); return '<div class="row"><span class="chip warn num">'+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+'</b><span>'+(a.inscrits.length<a.places?'Hi ha plaça lliure: decidiu si entra':'Esperant plaça')+(can("persones","C")&&s.tel?' · '+esc(s.tel):'')+'</span></div>'+(a.inscrits.length<a.places?'<button class="btn sm primary" data-epro="'+id+'">Donar-li la plaça</button>':'')+'<button class="btn sm ghost" data-b="'+id+'">Treure</button></div>';}).join("")||'<div class="empty">Ningú en espera.</div>')+'</div></div>');
+  '<div><div class="section-t">Inscrits ('+a.inscrits.length+'/'+a.places+')</div><div class="list">'+(a.inscrits.map((id,i)=>{const s=soci(id); const hi=pres.includes(id); return '<div class="row"><span class="num" style="width:22px;color:var(--muted)">'+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+(s.casal&&s.casal!==a.casal?' <span class="chip">De '+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+'</b>'+(can("persones","C")?'<span class="num">'+esc(s.tel)+'</span>':'')+(a.extres?'<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button class="tog" data-ex="au|'+id+'" aria-pressed="'+!!exA(a,id).au+'">Autocar</button><button class="tog" data-ex="ta|'+id+'" aria-pressed="'+!!exA(a,id).ta+'">T. adaptat</button><input data-exc="'+id+'" value="'+esc(exA(a,id).ct||"")+'" placeholder="Persona de contacte i telèfon" aria-label="Persona de contacte de '+esc(nomComplet(s))+'" style="flex:1;min-width:160px"></span>':'')+'</div><button class="tog" data-pl="'+id+'" aria-pressed="'+hi+'">'+(hi?'Present':'Absent')+'</button><button class="btn sm ghost danger" data-b="'+id+'">Baixa</button></div>';}).join("")||'<div class="empty">Encara no hi ha inscrits.</div>')+'</div></div>'+
+  '<div><div class="section-t">Llista d\'espera ('+a.espera.length+')</div><div class="list">'+(a.espera.map((id,i)=>{const s=soci(id); return '<div class="row"><span class="chip warn num">'+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+(s.casal&&s.casal!==a.casal?' <span class="chip">De '+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+'</b><span>'+(a.inscrits.length<a.places?'Hi ha plaça lliure: decidiu si entra':'Esperant plaça')+(can("persones","C")&&s.tel?' · '+esc(s.tel):'')+'</span></div>'+(a.inscrits.length<a.places?'<button class="btn sm primary" data-epro="'+id+'">Donar-li la plaça</button>':'')+'<button class="btn sm ghost" data-b="'+id+'">Treure</button></div>';}).join("")||'<div class="empty">Ningú en espera.</div>')+'</div></div>');
   document.querySelectorAll(".modal [data-b]").forEach(b=>b.onclick=()=>{ baixa(a,b.dataset.b); toast("Fet."+avisEspera(a)); render(); llistaAct(aid); });
   document.querySelectorAll(".modal [data-epro]").forEach(b=>b.onclick=()=>{ const sid=b.dataset.epro; if(donarPlaca(a,sid)) toast(soci(sid).nom+" ja és inscrit/a a "+a.nom+(deProva(a,sid)?" (de prova).":".")); render(); llistaAct(aid); });
+  const lo=$("#ldOpen"); if(lo) lo.onclick=()=>llistaDies(aid);
   const pl=$("#prLl"); if(pl) pl.onclick=async()=>{ pl.disabled=true; await pdfLlista(aid); pl.disabled=false; };
   const ea=$("#edAct"); if(ea) ea.onclick=()=>formAct(aid);
   const aa=$("#anAct"); if(aa) aa.onclick=()=>anularSessio(aid);
@@ -1847,7 +1899,7 @@ async function pdfLlista(aid){
   const fila=(i,sid,nota,col)=>{ const s=soci(sid)||{nom:"?",cognoms:""}, ex=exA(a,sid), rh=nota?9.5:7.5;
     if(i%2){ doc.setFillColor(250,248,255); doc.rect(M,y,W-2*M,rh,"F"); }
     doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...gris); txt(i+1,cols[0].x+2,y+5);
-    doc.setTextColor(...fosc); doc.setFont("helvetica","bold"); txt(doc.splitTextToSize(nomComplet(s),cols[1].w-3)[0],cols[1].x+2,y+5); doc.setFont("helvetica","normal");
+    doc.setTextColor(...fosc); doc.setFont("helvetica","bold"); txt(doc.splitTextToSize(nomComplet(s)+(s.casal&&s.casal!==a.casal?" ("+((casal(s.casal)||{}).curt||"")+")":""),cols[1].w-3)[0],cols[1].x+2,y+5); doc.setFont("helvetica","normal");
     if(nota){ doc.setFontSize(7.3); doc.setTextColor(...(col||gris)); txt(doc.splitTextToSize(nota,cols[1].w-3)[0],cols[1].x+2,y+8.6); doc.setFontSize(9); doc.setTextColor(...fosc); }
     txt(s.num||"",cols[2].x+2,y+5);
     let k=3; if(tel){ txt(s.tel||"—",cols[k].x+2,y+5); k++; }
