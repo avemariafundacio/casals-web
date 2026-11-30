@@ -289,7 +289,23 @@ const esperaDe = sid => D.activitats.filter(a=>a.espera.includes(sid));
 
 /* Inscripció «de prova»: la persona prova l'activitat abans de decidir. Ocupa plaça però no es cobra fins a l'alta definitiva.
    Es desa a l'activitat: a.prova = {idPersona: {des:"AAAA-MM-DD", per:"qui"}} */
-const DIES_PROVA = 14; // la prova dura com a màxim dues setmanes
+const SESSIONS_PROVA = 2; // la prova són 2 sessions de l'activitat; el dia de la 3a sessió, si no s'ha decidit, es dona de baixa sola
+/* Sessions programades des de l'inici de la prova: les 2 de prova i la 3a (data de la baixa automàtica) */
+function sessionsProva(a,des){ const out=[]; if(esPunt(a)) return [a.data]; let d=des; for(let i=0;i<400&&out.length<SESSIONS_PROVA+1;i++){ if(a.dFi&&d>a.dFi) break; if(actEnData(a,d)) out.push(d); d=addDays(d,1); } return out; }
+function infoProva(a,sid){ const p=a.prova&&a.prova[sid]; if(!p) return null; const s=sessionsProva(a,p.des), AV=isoAvui();
+  return {des:p.des, s, fetes:s.slice(0,SESSIONS_PROVA).filter(d=>d<=AV).length, ultima:s[SESSIONS_PROVA-1]||null, baixa:s[SESSIONS_PROVA]||null}; }
+/* Baixa automàtica: el dia de la 3a sessió, qui encara és de prova (inscrit) surt de l'activitat i la plaça queda lliure.
+   Queda anotat a l'activitat (provesAcabades) perquè surti l'avís i es pugui inscriure definitivament si cal. */
+function caducarProves(){
+  if(typeof can!=="function"||!can("inscripcions","M")||esResp()) return;
+  const AV=isoAvui(); let n=0;
+  D.activitats.forEach(a=>{ if(esPunt(a)||!a.prova) return; Object.keys(a.prova).forEach(sid=>{ if(!a.inscrits.includes(sid)) return; const i=infoProva(a,sid); if(!i||!i.baixa||i.baixa>AV) return;
+    a.inscrits=a.inscrits.filter(x=>x!==sid); delete a.prova[sid];
+    (a.provesAcabades=a.provesAcabades||[]).push({sid,data:AV,des:i.des});
+    logCanvi("Baixa automàtica: prova acabada sense decidir",nomComplet(soci(sid))+" · "+a.nom+" · "+fdata(i.des)+"–"+fdata(i.ultima||i.des)); n++; });
+    if(a.prova&&!Object.keys(a.prova).length) delete a.prova; });
+  if(n) save();
+}
 const deProva = (a,sid) => !!(a&&a.prova&&a.prova[sid]);
 const provaDe = a => (a.prova?Object.keys(a.prova):[]).filter(x=>a.inscrits.includes(x)||a.espera.includes(x));
 function marcaProva(a, sid){ a.prova=a.prova||{}; a.prova[sid]={des:isoAvui(),per:quiSoc()}; }
@@ -517,6 +533,7 @@ function render(){
   if(!nav.length){ root.innerHTML=topbar()+'<main id="main"><div class="empty" style="margin:40px auto;max-width:520px">El teu perfil no té cap apartat assignat al programa. Parla amb la Direcció General.</div></main>'; bindTop(); return; }
   if(!nav.find(n=>n.id===S.view)) S.view=nav[0].id;
   NAVL = nav;
+  caducarProves();
   const home = nav.find(n=>n.id==="inici");
   const modbar = S.view==="inici" ? '' : '<div class="modbar">'+(home?'<button class="back" data-nav="inici" aria-label="Tornar a l\'inici" title="Inici">'+ICON.back+'</button>':'')+
     '<nav class="dock" aria-label="Mòduls">'+nav.filter(n=>n.id!=="inici").map(n=>'<button class="m-'+n.id+'" data-nav="'+n.id+'"'+(S.view===n.id?' aria-current="page"':'')+'><i>'+ICON[n.i]+'</i>'+n.t+'</button>').join("")+'</nav></div>';
@@ -1131,7 +1148,7 @@ VIEWS.activitats = () => {
   return '<div class="head"><div><h1>'+(esResp()?'Les teves activitats':'Activitats')+'</h1><p>'+(esResp()?'Consulta qui hi ha inscrit i passa llista.':'Programació setmanal i activitats puntuals per eixos d\'envelliment actiu.')+'</p></div><button class="btn primary" id="novaAct">'+ICON.plus+'Nova activitat</button></div>'+
   '<div class="filters" role="group" aria-label="Eix">'+[["tots","Tots els eixos"]].concat(Object.entries(EIX_C)).concat([["punt","Puntuals"]]).map(f=>'<button data-eix="'+f[0]+'" aria-pressed="'+(S.eix===f[0])+'">'+f[1]+'</button>').join("")+'</div>'+
   (esResp()&&!acts.length?'<div class="empty">Encara no tens cap activitat assignada. Parla amb la coordinació.</div>':'')+
-  (esResp()?'':placesDecidirHTML(D.activitats.filter(inCasal))+provesHTML(D.activitats.filter(inCasal))+(esCoord()?bancHTML(D.activitats.filter(inCasal)):''))+
+  (esResp()?'':provesAcabadesHTML(D.activitats.filter(inCasal))+placesDecidirHTML(D.activitats.filter(inCasal))+provesHTML(D.activitats.filter(inCasal))+(esCoord()?bancHTML(D.activitats.filter(inCasal)):''))+
   '<div class="cards">'+acts.map(a=>{ const full=a.inscrits.length>=a.places, pct=Math.min(100,a.inscrits.length/a.places*100);
     return '<article class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><h3>'+esc(a.nom)+'</h3>'+eixChip(a.eix)+'</div>'+
     (esPunt(a)?'<div><span class="chip" style="background:var(--accent-soft,#EEE8FF);color:var(--accent,#6C4BD8)">Puntual'+(a.data<isoAvui()?' · feta':'')+'</span></div>':'')+(!esPunt(a)&&(a.dIni>isoAvui()||a.dFi)?'<div>'+(a.dIni>isoAvui()?'<span class="chip">Comença el '+fdata(a.dIni)+'</span> ':'')+(a.dFi?'<span class="chip'+(a.dFi<isoAvui()?' warn':'')+'">'+(a.dFi<isoAvui()?'Acabada el ':'Fins al ')+fdata(a.dFi)+'</span>':'')+'</div>':'')+(prop(a).length?'<div>'+prop(a).slice(0,2).map(x=>'<span class="chip warn">No es fa '+fdata(x.d)+'</span> ').join("")+'</div>':'')+
@@ -1143,9 +1160,18 @@ function provesHTML(acts){
   const L=[]; acts.forEach(a=>provaDe(a).forEach(sid=>{ if(soci(sid)) L.push({a,sid,p:a.prova[sid],esp:a.espera.includes(sid)}); }));
   if(!L.length) return '';
   L.sort((x,y)=>x.p.des.localeCompare(y.p.des));
-  return '<section class="panel prova-p"><div class="panel-h"><div><h2>Persones de prova</h2><p style="margin:2px 0 0;color:var(--muted);font-size:14px">Ocupen plaça però encara no es cobren. La prova dura com a màxim dues setmanes: decideix si es queden (alta definitiva) o no (baixa).</p></div>'+(L.some(o=>diesEntre(o.p.des,isoAvui())>DIES_PROVA)?'<span class="chip crit">'+(n=>n+(n===1?' acabada':' acabades'))(L.filter(o=>diesEntre(o.p.des,isoAvui())>DIES_PROVA).length)+'</span>':'')+'<span class="chip warn">'+L.length+'</span></div><div class="list">'+
-    L.map(o=>{ const s=soci(o.sid), dies=diesEntre(o.p.des,isoAvui()), fi=addDays(o.p.des,DIES_PROVA), venc=dies>DIES_PROVA; return '<div class="row prova-r'+(venc?' venc':'')+'"><span class="avatar">'+inicials(s)+'</span><div class="t"><b>'+esc(nomComplet(s))+'</b><span>'+esc(o.a.nom)+(S.casal==="tots"?' · '+esc(casal(o.a.casal).curt):'')+' · de prova des del '+fdata(o.p.des)+' · '+(venc?'<b style="color:var(--crit)">Prova acabada el '+fdata(fi)+': cal decidir</b>':'acaba el '+fdata(fi)+' (queden '+(DIES_PROVA-dies)+' dies)')+(o.esp?' · en llista d\'espera':'')+'</span></div>'+
+  const AV=isoAvui(), ultimDia=o=>{ const i=infoProva(o.a,o.sid); return !o.esp&&i&&i.ultima&&i.ultima<=AV; };
+  return '<section class="panel prova-p"><div class="panel-h"><div><h2>Persones de prova</h2><p style="margin:2px 0 0;color:var(--muted);font-size:14px">Ocupen plaça però encara no es cobren. La prova són <b>2 sessions</b>. Si el dia de la 3a sessió no s\'ha fet l\'alta definitiva, la persona surt sola de l\'activitat i la plaça queda lliure.</p></div>'+(L.some(ultimDia)?'<span class="chip crit">'+(n=>n+' per decidir')(L.filter(ultimDia).length)+'</span>':'')+'<span class="chip warn">'+L.length+'</span></div><div class="list">'+
+    L.map(o=>{ const s=soci(o.sid), i=infoProva(o.a,o.sid)||{s:[],fetes:0}, venc=ultimDia(o);
+      const txt=o.esp?'en llista d\'espera (la prova començarà quan entri)':esPunt(o.a)?'activitat puntual':'sessions de prova: '+i.s.slice(0,SESSIONS_PROVA).map(fdata).join(" i ")+' · '+(venc?'<b style="color:var(--crit)">Prova feta: decideix ara'+(i.baixa?' (el '+fdata(i.baixa)+' es dona de baixa sola)':'')+'</b>':'sessió '+Math.min(i.fetes+1,SESSIONS_PROVA)+' de '+SESSIONS_PROVA+(i.baixa?' · baixa automàtica el '+fdata(i.baixa):''));
+      return '<div class="row prova-r'+(venc?' venc':'')+'"><span class="avatar">'+inicials(s)+'</span><div class="t"><b>'+esc(nomComplet(s))+'</b><span>'+esc(o.a.nom)+(S.casal==="tots"?' · '+esc(casal(o.a.casal).curt):'')+' · '+txt+'</span></div>'+
       '<div class="prova-b"><button class="btn sm primary" data-pdef="'+o.a.id+'|'+o.sid+'">Alta definitiva</button><button class="btn sm ghost danger" data-pbaixa="'+o.a.id+'|'+o.sid+'">Baixa</button></div></div>'; }).join("")+'</div></section>';
+}
+function provesAcabadesHTML(acts){
+  const lim=addDays(isoAvui(),-14), L=[]; acts.forEach(a=>(a.provesAcabades||[]).forEach(x=>{ if(x.data>=lim&&!x.vist&&soci(x.sid)) L.push({a,x}); }));
+  if(!L.length) return '';
+  return '<section class="panel avis-p crit"><div class="panel-h"><div><h2>Proves acabades: baixa automàtica</h2><p class="abs-sub">Han fet les 2 sessions de prova i no s\'ha fet l\'alta definitiva. Han sortit de l\'activitat i la plaça ha quedat lliure.</p></div><span class="chip crit">'+L.length+'</span></div><div class="list">'+
+    L.map(o=>{ const s=soci(o.x.sid), k=o.a.id+'|'+o.x.sid+'|'+o.x.data; return '<div class="row prova-r"><span class="avatar">'+inicials(s)+'</span><div class="t"><b>'+esc(nomComplet(s))+'</b><span>'+esc(o.a.nom)+(S.casal==="tots"?' · '+esc(casal(o.a.casal).curt):'')+' · baixa el '+fdata(o.x.data)+(s.tel&&can("persones","C")?' · '+esc(s.tel):'')+'</span></div><div class="prova-b">'+(can("inscripcions","M")?'<button class="btn sm primary" data-pfre="'+k+'">Inscriure definitivament</button><button class="btn sm ghost" data-pfok="'+k+'">Entesos</button>':'')+'</div></div>'; }).join("")+'</div></section>';
 }
 function placesDecidirHTML(acts){
   const L=acts.filter(a=>a.espera.length&&a.inscrits.length<a.places&&(!esPunt(a)||a.data>=isoAvui()));
@@ -1179,6 +1205,9 @@ function bindBanc(){
 }
 function bindProves(){
   bindBanc();
+  const pa=v=>{ const [aid,sid,dt]=v.split("|"); const a=D.activitats.find(x=>x.id===aid); return {a,sid,x:a&&(a.provesAcabades||[]).find(y=>y.sid===sid&&y.data===dt)}; };
+  document.querySelectorAll("[data-pfok]").forEach(b=>b.onclick=()=>{ const {x}=pa(b.dataset.pfok); if(x){ x.vist=true; save(); render(); } });
+  document.querySelectorAll("[data-pfre]").forEach(b=>b.onclick=()=>{ const {a,sid,x}=pa(b.dataset.pfre); if(!a) return; const r=inscriure(a,sid,false); if(x) x.vist=true; logCanvi("Alta definitiva després de la baixa automàtica",nomComplet(soci(sid))+" · "+a.nom); save(); toast(soci(sid).nom+(r==="inscrit"?" queda inscrit/a de manera definitiva.":r==="ja"?" ja hi era.":" va a la llista d'espera: l'activitat és plena.")); render(); });
   const get=v=>{ const [aid,sid]=v.split("|"); return {a:D.activitats.find(x=>x.id===aid),sid}; };
   document.querySelectorAll("[data-pdef]").forEach(b=>b.onclick=()=>{ const {a,sid}=get(b.dataset.pdef); if(!a) return; delete a.prova[sid]; if(!Object.keys(a.prova).length) delete a.prova; logCanvi("Alta definitiva (després de la prova)",nomComplet(soci(sid))+" · "+a.nom); save(); toast(soci(sid).nom+" queda inscrit/a de manera definitiva a "+a.nom+". Es cobrarà a partir d'aquest mes."); render(); });
   document.querySelectorAll("[data-pbaixa]").forEach(b=>b.onclick=()=>{ const {a,sid}=get(b.dataset.pbaixa); if(!a) return; confirmar("Baixa de "+soci(sid).nom,"Deixa la prova de «"+a.nom+"» i allibera la plaça. No se li cobrarà res.","Donar de baixa",()=>{ baixa(a,sid); logCanvi("Baixa després de la prova",nomComplet(soci(sid))+" · "+a.nom); save(); toast("Baixa feta."+avisEspera(a)); render(); }); });
@@ -1192,7 +1221,7 @@ BIND.activitats = () => {
   $("#novaAct").onclick=()=>formAct();
   if(esResp()){ const n=$("#novaAct"); if(n) n.hidden=true; }
 };
-const tipusInsHTML = () => '<div class="field"><span class="section-t">Tipus d\'inscripció</span><div class="filters" role="group" aria-label="Tipus d\'inscripció" style="margin:0"><button type="button" data-insp="0" aria-pressed="'+!S.insProva+'">Definitiva</button><button type="button" data-insp="1" aria-pressed="'+!!S.insProva+'">De prova (encara no es cobra)</button></div></div>';
+const tipusInsHTML = () => '<div class="field"><span class="section-t">Tipus d\'inscripció</span><div class="filters" role="group" aria-label="Tipus d\'inscripció" style="margin:0"><button type="button" data-insp="0" aria-pressed="'+!S.insProva+'">Definitiva</button><button type="button" data-insp="1" aria-pressed="'+!!S.insProva+'">De prova: 2 sessions (no es cobra)</button></div></div>';
 function bindTipusIns(refresh){ document.querySelectorAll(".modal [data-insp]").forEach(b=>b.onclick=()=>{ S.insProva=b.dataset.insp==="1"; refresh(); }); }
 function inscriureModal(aid, q){
   const a=D.activitats.find(x=>x.id===aid); q=q||"";
@@ -1909,7 +1938,7 @@ async function pdfLlista(aid){
   capT("Persones inscrites ("+a.inscrits.length+")", ses.length?"Caselles: assistència de les properes sessions":"");
   if(!a.inscrits.length){ doc.setFont("helvetica","italic"); doc.setFontSize(9); doc.setTextColor(...gris); txt("Encara no hi ha ningú inscrit.",M+2,y+5); y+=9; }
   a.inscrits.forEach((sid,i)=>{ salt("Persones inscrites"); const p=a.prova&&a.prova[sid];
-    const parts=[]; if(p){ const fi=addDays(p.des,DIES_PROVA); parts.push("DE PROVA fins al "+fdata(fi)+(fi<isoAvui()?" (acabada)":"")); }
+    const parts=[]; if(p){ const i=infoProva(a,sid); parts.push("DE PROVA · sessions "+i.s.slice(0,SESSIONS_PROVA).map(fdata).join(" i ")+(i.baixa?" · baixa automàtica el "+fdata(i.baixa)+" si no es confirma":"")); }
     if(ext&&exA(a,sid).ct) parts.push("Contacte: "+exA(a,sid).ct);
     fila(i,sid,parts.join(" · "),p?taronja:null); });
   // espais per afegir a mà
