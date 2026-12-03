@@ -239,7 +239,7 @@ h1{font-size:30px}
 .pet-t tr.on td{background:var(--accent-soft,#EEE8FF)}.pet-t tr.ns td{opacity:.55}
 .pet-bar{position:sticky;bottom:10px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--ink);color:var(--bg);border-radius:18px;padding:12px 16px;box-shadow:var(--shadow)}.pet-bar b{font-size:22px;display:block}.pet-bar span{font-size:13px;opacity:.85}
 .pet-bar .btn{background:rgba(255,255,255,.14);color:inherit}.pet-bar .btn.primary{background:#FFD54F;color:#3D2E00}.nc-list{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:14px;padding:0 12px}.m-apats{--mc:#4DB6AC;--mk:#05302B}.m-manteniment{--mc:#A1887F;--mk:#2A1A14}
-.m-informes{--mc:#2B1B5C;--mk:#FFFFFF}.m-facturacio{--mc:#81C784;--mk:#0B2E10}
+.m-informes{--mc:#2B1B5C;--mk:#FFFFFF}.m-qualitat{--mc:#F48FB1;--mk:#3A0A1E}.m-facturacio{--mc:#81C784;--mk:#0B2E10}
 .fl-l{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:14px}.fl-l .t{flex:1;min-width:160px;color:var(--ink)}.fl-l .fl-a{display:inline-flex;gap:2px}
 .avis-p.crit{background:var(--crit-soft)}.banc-p{background:var(--warn-soft)}.banc-p .t span{display:block;font-size:13px;color:var(--muted)}.banc-p summary{cursor:pointer;list-style:none}.banc-p summary::-webkit-details-marker{display:none}.banc-p[open] summary{margin-bottom:6px}
 .ld-wrap{max-height:60vh;overflow:auto}.ld{font-size:14px}.ld th,.ld td{padding:6px 8px;white-space:nowrap}.ld .ld-n{position:sticky;left:0;background:var(--bg);z-index:2;min-width:170px;white-space:normal}.ld thead th{position:sticky;top:0;z-index:3}.ld thead .ld-n{z-index:4;background:var(--surface)}
