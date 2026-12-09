@@ -1192,8 +1192,6 @@ function bancPendents(acts){
     if(!p.iban) motiu="No ha facilitat el compte bancari";
     else if(!ibanOk(p.iban)) motiu="El compte bancari no és correcte";
     else if(!domiciliada(s)) motiu="Falta signar l'autorització de domiciliació";
-    else if(!p.mandat) motiu="Falta la data de signatura de la domiciliació";
-    else if(!p.dni) motiu="Falta el DNI/NIE";
     if(!motiu) return; (per[sid]=per[sid]||{s,motiu,acts:[]}).acts.push(a.nom); }));
   return Object.values(per).sort((x,y)=>nomComplet(x.s).localeCompare(nomComplet(y.s),"ca"));
 }
@@ -2739,9 +2737,15 @@ function avisosFact(R){
   R.forEach(r=>{ const s=soci(r.soci); if(!s) return; const p=s.priv||{};
     if(domiciliada(s)&&!p.iban) out.push([r.nom,"té marcada la domiciliació però no hi ha compte bancari: es cobrarà al casal"]);
     else if(domiciliada(s)&&!ibanOk(p.iban)) out.push([r.nom,"el compte bancari no és correcte: es cobrarà al casal"]);
-    else if(r.forma==="dom"&&!p.dni) out.push([r.nom,"falta el DNI/NIE (el banc el pot demanar)"]);
-    else if(r.forma==="dom"&&!p.mandat) out.push([r.nom,"falta la data de signatura de l'autorització de domiciliació (mandat SEPA)"]); });
+  });
   return out;
+}
+/* Rebuts domiciliats sense DNI o sense data de mandat: es domicilien igualment (només informatiu) */
+function faltenDadesDom(R){ return R.filter(r=>r.forma==="dom").filter(r=>{ const s=soci(r.soci), p=(s&&s.priv)||{}; return !p.dni||!p.mandat; }); }
+function infoDomHTML(R){
+  const F=faltenDadesDom(R); if(!F.length) return '';
+  const sd=F.filter(r=>{ const p=(soci(r.soci)||{}).priv||{}; return !p.dni; }).length, sm=F.filter(r=>{ const p=(soci(r.soci)||{}).priv||{}; return !p.mandat; }).length;
+  return '<p class="note" style="margin:0">'+F.length+(F.length===1?' rebut domiciliat':' rebuts domiciliats')+' amb dades per completar ('+(sd?sd+' sense DNI/NIE':'')+(sd&&sm?' · ':'')+(sm?sm+' sense data del mandat SEPA':'')+'). Es domicilien igualment; les dades es poden completar a la fitxa quan les tingueu.</p>';
 }
 
 /* Excel (.xlsx) sense biblioteques externes: fulls XML dins un ZIP sense compressió */
@@ -2827,7 +2831,7 @@ VIEWS.facturacio = () => {
       (S.casal!=="tots"?'<span class="chip warn">Només '+esc(casal(S.casal).nom)+'. El tancament inclou els dos casals.</span>':'')+'</div>'+
     '<section class="kpis fac-kpis">'+kpi("Total del mes",eur(tot(()=>true)),R.length+" rebuts")+kpi("Domiciliació",eur(tot(r=>r.forma==="dom")),R.filter(r=>r.forma==="dom").length+" rebuts al banc")+kpi("Cobrar al casal",eur(tot(r=>r.forma!=="dom")),R.filter(r=>r.forma!=="dom").length+" persones")+kpi("Línies que no es cobren",excl.length,tanc?"":"Es poden tornar a afegir")+'</section>'+
     (av.length?'<section class="panel"><div class="panel-h"><h2>Revisa abans de tancar</h2><span class="chip warn">'+av.length+'</span></div><div class="list">'+av.map(a=>'<div class="row"><div class="t"><b>'+esc(a[0])+'</b><span>'+esc(a[1])+'</span></div></div>').join("")+'</div><p class="note" style="margin:0">Les dades bancàries es corregeixen a la fitxa de la persona (Persones → Editar → Dades administratives).</p></section>':'')+
-    '<section class="panel"><div class="panel-h"><h2>Rebuts de '+nomMes(m)+'</h2><span class="chip">'+R.length+'</span></div>'+
+    (tanc?'':infoDomHTML(R))+'<section class="panel"><div class="panel-h"><h2>Rebuts de '+nomMes(m)+'</h2><span class="chip">'+R.length+'</span></div>'+
       (R.length?'<div class="list">'+R.map(r=>'<div class="row fac-r"><div class="t"><b>'+(r.num?'<span class="num" style="color:var(--muted);font-weight:700">'+esc(r.num)+'</span> · ':'')+esc(r.nom)+'</b><span>'+esc(casal(r.casal)?casal(r.casal).curt:"")+' · <span class="chip '+(r.forma==="dom"?"good":"warn")+'">'+FORMA_T[r.forma]+'</span></span>'+r.linies.map(l=>fila(l,r)).join("")+'</div><b class="num fac-tot">'+eur(r.import)+'</b></div>').join("")+'</div>'
         :'<div class="empty">Aquest mes no hi ha res a cobrar. Les activitats amb preu, els àpats i els altres càrrecs hi apareixeran sols.</div>')+'</section>'+
     (excl.length?'<section class="panel"><div class="panel-h"><h2>No es cobren aquest mes</h2></div><div class="list">'+excl.map(l=>'<div class="row"><div class="t"><b>'+esc(nomComplet(soci(l.soci)))+' · '+esc(l.concepte)+'</b><span>'+eur(l.import)+' · '+esc(l.exclosa.motiu||"")+'</span></div>'+(tanc||l.exclosa.auto?'':'<button class="btn sm" data-fincl="'+esc(l.k)+'">Tornar a cobrar</button>')+'</div>').join("")+'</div></section>':'')+
@@ -2886,7 +2890,7 @@ function tancarFact(m){
   overlay(hdr("Tancar la facturació de "+nomMes(m),"Facturació")+'<form class="form" id="ftc" novalidate>'+
     '<dl class="dl full"><dt>Rebuts</dt><dd class="num">'+R.length+' · '+eur(sum(()=>true))+'</dd><dt>Domiciliació</dt><dd class="num">'+R.filter(r=>r.forma==="dom").length+' · '+eur(sum(r=>r.forma==="dom"))+'</dd><dt>Cobrar al casal</dt><dd class="num">'+R.filter(r=>r.forma!=="dom").length+' · '+eur(sum(r=>r.forma!=="dom"))+'</dd></dl>'+
     '<div class="field"><label for="tc_d">Data prevista del càrrec al banc</label><input id="tc_d" type="date" min="'+AV+'" value="'+def+'"></div>'+
-    (av.length?'<p class="alert full" style="margin:0">Hi ha '+av.length+' avisos per revisar (dades bancàries). Si tanques ara, aquestes persones es cobraran al casal.</p>':'')+
+    (av.length?'<p class="alert full" style="margin:0">Hi ha '+av.length+' avisos per revisar (dades bancàries). Si tanques ara, aquestes persones es cobraran al casal.</p>':'')+infoDomHTML(R).replace('class="note"','class="note full"')+
     '<label class="check full"><input type="checkbox" id="tc_ok">He revisat les línies i els imports d\'aquest mes</label>'+
     '<p class="note full" style="margin:0">En tancar: es numeren els rebuts, el mes queda bloquejat i es descarrega l\'Excel per a comptabilitat. Els àpats domiciliats queden marcats com a cobrats.</p>'+
     '<div class="full alert" id="tcerr" hidden></div><div class="m-f full"><button type="button" class="btn ghost" data-close>Cancel·lar</button><button class="btn primary" type="submit">Tancar i generar</button></div></form>');
