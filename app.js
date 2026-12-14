@@ -424,7 +424,7 @@ const PERMS=[
   {g:"Espais",m:"espais",n:"Crear i editar espais",p:{direccio:"CEMB",dinamitzador:"C",informador:"C",soci:"",ajuntament:""}},
   {g:"Comandes",m:"comandes",n:"Demanar comandes de material",p:{direccio:"CEMB",dinamitzador:"CE",informador:"CE",neteja:"CE",soci:"",ajuntament:""},nota:"Neteja: només comandes de neteja. Informació i Animació: comandes de neteja i de bar-cafeteria. Coordinació i Supervisió: totes. Cadascú pot anul·lar la seva mentre està pendent."},
   {g:"Comandes",m:"aprovacio",n:"Aprovar o denegar comandes",p:{supervisio:"CM",direccio:"CM",dinamitzador:"",informador:"",soci:"",ajuntament:""},nota:"Les autoritza la Coordinació (també la Supervisió). En aprovar-la, s'envia per correu al proveïdor. Denegar demana el motiu."},
-  {g:"Comandes",m:"proveidors",n:"Proveïdors i catàleg de productes",p:{direccio:"CEMB",dinamitzador:"C",informador:"C",soci:"",ajuntament:""},nota:"Coordinació dona d'alta proveïdors i productes, amb un preu orientatiu."},
+  {g:"Comandes",m:"proveidors",n:"Proveïdors i catàleg de productes",p:{direccio:"CEMB",dinamitzador:"C",informador:"C",soci:"",ajuntament:""},nota:"Coordinació dona d'alta proveïdors i productes, amb un preu orientatiu. Coordinació i Supervisió els poden donar de baixa (amb motiu) i reactivar-los: no s'esborren."},
   {g:"Serveis",m:"apats",n:"Àpats: comensals, arribada i pagament",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"CEM",soci:"CEM",ajuntament:""},nota:"Persona usuària: reserva i anul·la el seu dinar."},
   {g:"Serveis",m:"menu",n:"Àpats: menú",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"C",soci:"C",ajuntament:""}},
   {g:"Manteniment",m:"incidencies",n:"Incidències",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"CEM",soci:"",ajuntament:""}},
@@ -489,6 +489,7 @@ const RULES=[
   ["#reset","config","B","h"],
   ["#fCarNou,#fTanc,[data-fexcl],[data-fajust],[data-fincl],#fReobre","facturacio","M","h"],["[data-fcdel]","facturacio","B","h"],["#fXlsx,#fCsv","facturacio","C","h"]
 ];
+RULES.push(["#pvBaixa,#pvReact,#pcBaixa,[data-rprov],[data-rprod]","proveidors","B","h"]);
 RULES.push(["#enqNou","enquestes","E","h"],["[data-enqdel]","enquestes","B","h"],["#qNou","queixes","E","h"],["[data-qconf],[data-qres]","queixes","M","h"],["[data-qdel]","queixes","B","h"]);
 function applyPerms(root){
   RULES.forEach(([sel,m,a,mode])=>{ if(can(m,a)) return; root.querySelectorAll(sel).forEach(el=>{ if(mode==="d"){ el.disabled=true; el.style.cursor="not-allowed"; el.title="El teu perfil només pot consultar"; } else el.hidden=true; }); });
@@ -1560,16 +1561,16 @@ VIEWS.comandes = () => {
     body=S.petF?petitoriHTML():petitorisInici();
   } else if(t==="prov"){
     body='<section class="panel"><div class="panel-h"><h2>Proveïdors</h2>'+(can("proveidors","E")?'<button class="btn sm primary" id="nouProv">'+ICON.plus+'Nou proveïdor</button>':'')+'</div>'+
-      '<div class="toolbar"><label class="search">'+ICON.search+'<input id="pvQ" type="search" placeholder="Cerca per nom, codi, NIF o distribuïdor" value="'+esc(S.pvQ||"")+'"></label><span class="chip">'+C.proveidors.length+' proveïdors</span>'+(C.proveidors.some(p=>p.revisar)?'<span class="chip warn">'+C.proveidors.filter(p=>p.revisar).length+' amb dades per revisar</span>':'')+'</div><div class="list">'+
-      C.proveidors.filter(p=>!S.pvQ||norm(p.nom+" "+p.codi+" "+p.cif+" "+(p.mag?p.mag.nom:"")).includes(norm(S.pvQ))).map(p=>'<div class="row" style="flex-wrap:wrap;cursor:pointer" data-fprov="'+p.id+'" tabindex="0"><span class="avatar">'+esc(p.nom[0])+'</span><div class="t" style="min-width:260px"><b>'+esc(p.nom)+(p.actiu?'':' · inactiu')+'</b><span>'+[p.codi,p.cif?'NIF '+p.cif:'',p.mag&&p.mag.nom?'Serveix: '+p.mag.nom+(p.mag.pob?' ('+p.mag.pob+')':''):'',mails(p).join(", ")||'sense correu'].filter(Boolean).map(esc).join(' · ')+'</span></div>'+p.cats.map(catChip).join("")+(p.exemple?'<span class="chip">Exemple</span>':'')+(p.revisar?'<span class="chip warn" title="'+esc(p.obs||"")+'">Dades per revisar</span>':'')+'<span class="chip">'+C.productes.filter(x=>x.prov===p.id&&x.actiu).length+' productes</span><button class="btn sm" data-eprov="'+p.id+'">'+(can("proveidors","M")?'Editar':'Fitxa')+'</button></div>').join("")+'</div></section>'+      '<section class="panel"><div class="panel-h"><div><h2>Enviament de comandes per correu</h2><p style="margin:2px 0 0;color:var(--muted);font-size:14px">'+((C.correu||{}).mode==="real"?'<b style="color:var(--good)">Enviament real.</b> En aprovar una comanda, s\'envia als correus del proveïdor.':'<b style="color:var(--warn)">Mode prova.</b> No s\'envia res als proveïdors'+((C.correu||{}).prova?'; la comanda arriba a '+esc(C.correu.prova)+' amb «[PROVA]».':'.'))+'</p></div>'+(esCoord()?'<button class="btn sm" id="cfgCorreuCom">Configurar</button>':'')+'</div></section>'+
+      '<div class="toolbar"><label class="search">'+ICON.search+'<input id="pvQ" type="search" placeholder="Cerca per nom, codi, NIF o distribuïdor" value="'+esc(S.pvQ||"")+'"></label><span class="chip">'+C.proveidors.filter(p=>!p.baixa).length+' proveïdors</span>'+(C.proveidors.some(p=>p.baixa)?'<button class="btn sm ghost" id="pvBx">'+(S.pvBx?'Tornar als actius':'Veure les baixes ('+C.proveidors.filter(p=>p.baixa).length+')')+'</button>':'')+(C.proveidors.some(p=>p.revisar)?'<span class="chip warn">'+C.proveidors.filter(p=>p.revisar).length+' amb dades per revisar</span>':'')+'</div><div class="list">'+
+      (C.proveidors.filter(p=>(S.pvBx&&C.proveidors.some(x=>x.baixa)?!!p.baixa:!p.baixa)&&(!S.pvQ||norm(p.nom+" "+p.codi+" "+p.cif+" "+(p.mag?p.mag.nom:"")).includes(norm(S.pvQ)))).map(p=>'<div class="row" style="flex-wrap:wrap;cursor:pointer'+(p.baixa?';opacity:.65':'')+'" data-fprov="'+p.id+'" tabindex="0"><span class="avatar">'+esc(p.nom[0])+'</span><div class="t" style="min-width:260px"><b>'+esc(p.nom)+(p.baixa?' · de baixa':p.actiu?'':' · inactiu')+'</b><span>'+[p.codi,p.cif?'NIF '+p.cif:'',p.mag&&p.mag.nom?'Serveix: '+p.mag.nom+(p.mag.pob?' ('+p.mag.pob+')':''):'',mails(p).join(", ")||'sense correu'].filter(Boolean).map(esc).join(' · ')+'</span></div>'+p.cats.map(catChip).join("")+(p.exemple?'<span class="chip">Exemple</span>':'')+(p.revisar?'<span class="chip warn" title="'+esc(p.obs||"")+'">Dades per revisar</span>':'')+'<span class="chip">'+C.productes.filter(x=>x.prov===p.id&&x.actiu).length+' productes</span>'+(p.baixa?'<span class="chip" title="Motiu: '+esc(p.baixa.motiu)+'">Baixa des del '+fdata(p.baixa.data)+'</span>'+(can("proveidors","B")?'<button class="btn sm" data-rprov="'+p.id+'">Reactivar</button>':''):'')+'<button class="btn sm" data-eprov="'+p.id+'">'+(can("proveidors","M")&&!p.baixa?'Editar':'Fitxa')+'</button></div>').join("")||'<div class="empty">'+(S.pvBx?'Cap proveïdor de baixa.':'Cap proveïdor.')+'</div>')+'</div></section>'+      '<section class="panel"><div class="panel-h"><div><h2>Enviament de comandes per correu</h2><p style="margin:2px 0 0;color:var(--muted);font-size:14px">'+((C.correu||{}).mode==="real"?'<b style="color:var(--good)">Enviament real.</b> En aprovar una comanda, s\'envia als correus del proveïdor.':'<b style="color:var(--warn)">Mode prova.</b> No s\'envia res als proveïdors'+((C.correu||{}).prova?'; la comanda arriba a '+esc(C.correu.prova)+' amb «[PROVA]».':'.'))+'</p></div>'+(esCoord()?'<button class="btn sm" id="cfgCorreuCom">Configurar</button>':'')+'</div></section>'+
       '<section class="panel"><div class="panel-h"><h2>Adreces de lliurament</h2>'+(can("proveidors","M")?'<button class="btn sm" id="edAdr">Editar</button>':'')+'</div><div class="list">'+D.casals.map(c=>'<div class="row"><div class="t"><b>'+esc(c.nom)+'</b><span>'+esc(C.adreces[c.id]||"—")+'</span></div></div>').join("")+'</div><p class="note" style="margin:0">Aquesta adreça surt al correu de cada comanda.</p></section>';
   } else {
     const fc=S.cCat||"tots", fp=S.cProv||"tots", q=norm(S.cQ||"");
-    const ps=C.productes.filter(p=>(fc==="tots"||p.cat===fc)&&(fp==="tots"||p.prov===fp)&&(!q||norm(p.nom).includes(q)));
+    const ps=C.productes.filter(p=>(S.cBx&&C.productes.some(x=>x.baixa)?!!p.baixa:!p.baixa)&&(fc==="tots"||p.cat===fc)&&(fp==="tots"||p.prov===fp)&&(!q||norm(p.nom).includes(q)));
     body='<section class="panel"><div class="panel-h"><h2>Catàleg de productes</h2>'+(can("proveidors","E")?'<button class="btn sm primary" id="nouProdC">'+ICON.plus+'Nou producte</button>':'')+'</div>'+
-      '<div class="toolbar"><label class="search">'+ICON.search+'<input id="cQ" type="search" placeholder="Cerca un producte" value="'+esc(S.cQ||"")+'"></label><select class="select" id="cCat"><option value="tots">Totes les categories</option>'+Object.entries(CATS_C).map(([k,v])=>'<option value="'+k+'"'+(fc===k?' selected':'')+'>'+esc(v.t)+'</option>').join("")+'</select><select class="select" id="cProv"><option value="tots">Tots els proveïdors</option>'+C.proveidors.map(p=>'<option value="'+p.id+'"'+(fp===p.id?' selected':'')+'>'+esc(p.nom)+'</option>').join("")+'</select></div>'+
+      '<div class="toolbar"><label class="search">'+ICON.search+'<input id="cQ" type="search" placeholder="Cerca un producte" value="'+esc(S.cQ||"")+'"></label><select class="select" id="cCat"><option value="tots">Totes les categories</option>'+Object.entries(CATS_C).map(([k,v])=>'<option value="'+k+'"'+(fc===k?' selected':'')+'>'+esc(v.t)+'</option>').join("")+'</select><select class="select" id="cProv"><option value="tots">Tots els proveïdors</option>'+C.proveidors.filter(p=>!p.baixa||fp===p.id).map(p=>'<option value="'+p.id+'"'+(fp===p.id?' selected':'')+'>'+esc(p.nom)+'</option>').join("")+'</select>'+(C.productes.some(p=>p.baixa)?'<button class="btn sm ghost" id="cBx">'+(S.cBx?'Tornar als actius':'Veure les baixes ('+C.productes.filter(p=>p.baixa).length+')')+'</button>':'')+'</div>'+
       '<div class="tablewrap"><table><thead><tr><th>Producte</th><th>Codi</th><th>Categoria</th><th>Proveïdor</th><th>Format</th><th>Preu</th>'+(can("proveidors","M")?'<th></th>':'')+'</tr></thead><tbody>'+
-      (ps.map(p=>'<tr'+(p.actiu?'':' style="opacity:.5"')+'><td><b style="font-weight:700">'+esc(p.nom)+'</b>'+(p.actiu?'':' · retirat')+(p.nostock?' <span class="chip warn">Sense estoc</span>':'')+(p.pet?' <span class="chip">Petitori '+esc(PET_INFO[p.pet].t.toLowerCase())+'</span>':'')+'</td><td class="num">'+esc(p.codi||"")+'</td><td>'+catChip(p.cat)+'</td><td>'+esc(provC(p.prov).nom)+'</td><td>'+esc(p.unitat)+'</td><td class="num">'+(p.preu!=null?eur(p.preu):'—')+'</td>'+(can("proveidors","M")?'<td><button class="btn sm ghost" data-eprod="'+p.id+'">Editar</button></td>':'')+'</tr>').join("")||'<tr><td colspan="7" class="empty" style="padding:14px 16px">Cap producte amb aquests filtres.</td></tr>')+'</tbody></table></div><p class="note" style="margin:0">Els preus dels petitoris són els pactats amb cada proveïdor. Serveixen per calcular l\'import aproximat; el preu final és el de la factura.</p></section>';
+      (ps.map(p=>'<tr'+(p.actiu&&!p.baixa?'':' style="opacity:.55"')+'><td><b style="font-weight:700">'+esc(p.nom)+'</b>'+(p.baixa?' · baixa des del '+fdata(p.baixa.data):p.actiu?'':' · retirat')+(p.nostock?' <span class="chip warn">Sense estoc</span>':'')+(p.pet?' <span class="chip">Petitori '+esc(PET_INFO[p.pet].t.toLowerCase())+'</span>':'')+'</td><td class="num">'+esc(p.codi||"")+'</td><td>'+catChip(p.cat)+'</td><td>'+esc(provC(p.prov).nom)+'</td><td>'+esc(p.unitat)+'</td><td class="num">'+(p.preu!=null?eur(p.preu):'—')+'</td>'+(can("proveidors","M")?'<td>'+(p.baixa?(can("proveidors","B")?'<button class="btn sm" data-rprod="'+p.id+'" title="Motiu: '+esc(p.baixa.motiu)+'">Reactivar</button>':''):'<button class="btn sm ghost" data-eprod="'+p.id+'">Editar</button>')+'</td>':'')+'</tr>').join("")||'<tr><td colspan="7" class="empty" style="padding:14px 16px">'+(S.cBx?'Cap producte de baixa amb aquests filtres.':'Cap producte amb aquests filtres.')+'</td></tr>')+'</tbody></table></div><p class="note" style="margin:0">Els preus dels petitoris són els pactats amb cada proveïdor. Serveixen per calcular l\'import aproximat; el preu final és el de la factura.</p></section>';
   }
   return '<div class="head"><div><h1>Comandes</h1><p>Demanar material als proveïdors, amb l\'aprovació de la Coordinació.</p></div>'+(can("comandes","E")?'<button class="btn primary" id="novaComanda">'+ICON.plus+'Nova comanda</button>':'')+'</div>'+tabs+body;
 };
@@ -1672,7 +1673,7 @@ async function enviarComanda(c){
 function formProv(id){
   const p=id?provC(id):{codi:"",nom:"",cif:"",tel:"",adr:{via:"",cp:"",pob:"",prov:""},mag:{nom:"",via:"",cp:"",pob:""},telMag:"",fax:"",emails:[],contacte:"",dies:null,cats:[],obs:"",revisar:false,actiu:true};
   const a=p.adr||{}, m=p.mag||{}, F=(k,l,v,o)=>'<div class="field'+(o&&o.full?' full':'')+'"><label for="pv_'+k+'">'+l+'</label><input id="pv_'+k+'" value="'+esc(v==null?"":v)+'"'+(o&&o.ph?' placeholder="'+esc(o.ph)+'"':'')+(o&&o.type?' type="'+o.type+'"':'')+'></div>';
-  overlay(hdr(id?"Fitxa del proveïdor":"Nou proveïdor",p.codi||"Comandes")+'<form class="form" id="fpv" novalidate>'+
+  overlay(hdr(id?"Fitxa del proveïdor":"Nou proveïdor",p.codi||"Comandes")+'<form class="form" id="fpv" novalidate>'+(p.baixa?'<div class="full alert">De baixa des del '+fdata(p.baixa.data)+'. Motiu: '+esc(p.baixa.motiu)+'</div>':'')+
     '<div class="section-t full">Dades fiscals</div>'+
     F("n","Raó social",p.nom,{full:true})+F("cod","Codi de proveïdor",p.codi,{ph:"Ex.: ESR0036"})+F("cif","NIF",p.cif,{ph:"Ex.: B12345678"})+
     F("av","Adreça",a.via,{full:true})+F("acp","Codi postal",a.cp)+F("apob","Població",a.pob)+F("aprov","Província",a.prov)+F("t","Telèfon",p.tel)+
@@ -1683,8 +1684,9 @@ function formProv(id){
     '<div class="field full"><span class="section-t">Què ens subministra</span><div style="display:flex;gap:14px;flex-wrap:wrap">'+Object.entries(CATS_C).map(([k,v])=>'<label class="check"><input type="checkbox" data-pvc="'+k+'"'+(p.cats.includes(k)?' checked':'')+'>'+esc(v.t)+'</label>').join("")+'</div></div>'+
     '<div class="field full"><label for="pv_o">Observacions</label><textarea id="pv_o" rows="2">'+esc(p.obs||"")+'</textarea></div>'+
     '<label class="check"><input type="checkbox" id="pv_r"'+(p.revisar?' checked':'')+'>Hi ha dades per revisar</label><label class="check"><input type="checkbox" id="pv_a"'+(p.actiu?' checked':'')+'>Actiu (es pot triar a les comandes noves)</label>'+
-    '<div class="full alert" id="pverr" hidden></div><div class="m-f full"><button type="button" class="btn ghost" data-close>Cancel·lar</button>'+(can("proveidors","M")||!id?'<button class="btn primary" type="submit">Desar</button>':'')+'</div></form>');
-  if(!can("proveidors","M")) document.querySelectorAll("#fpv input,#fpv textarea").forEach(x=>x.disabled=true);
+    '<div class="full alert" id="pverr" hidden></div><div class="m-f full">'+(id&&can("proveidors","B")?(p.baixa?'<button type="button" class="btn" id="pvReact" style="margin-right:auto">Reactivar</button>':'<button type="button" class="btn danger" id="pvBaixa" style="margin-right:auto">Donar de baixa</button>'):'')+'<button type="button" class="btn ghost" data-close>Cancel·lar</button>'+((can("proveidors","M")&&!p.baixa)||!id?'<button class="btn primary" type="submit">Desar</button>':'')+'</div></form>');
+  if(!can("proveidors","M")||p.baixa) document.querySelectorAll("#fpv input,#fpv textarea").forEach(x=>x.disabled=true);
+  { const b=$("#pvBaixa"); if(b) b.onclick=()=>baixaProv(id); const r=$("#pvReact"); if(r) r.onclick=()=>{ closeOverlay(); reactivarProv(id); }; }
   $("#fpv").onsubmit=e=>{ e.preventDefault(); const v=k=>$("#pv_"+k).value.trim(), er=$("#pverr"), err=t=>{ er.textContent=t; er.hidden=false; };
     const cats=[...document.querySelectorAll("[data-pvc]:checked")].map(x=>x.dataset.pvc);
     const ems=v("e").split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(Boolean);
@@ -1718,22 +1720,57 @@ function formCorreuCom(){
     k.mode=m; k.prova=pr; logCanvi("Configuració d'enviament de comandes",m==="real"?"Enviament real":"Mode prova"+(pr?" → "+pr:"")); save(); closeOverlay(); toast(m==="real"?"Les comandes aprovades s'enviaran als proveïdors.":"Mode prova activat."); render(); };
 }
 function formProdC(id){
-  const p=id?prodC(id):{nom:"",cat:"neteja",prov:(D.compres.proveidors[0]||{}).id,unitat:"unitat",preu:1,actiu:true};
+  const p=id?prodC(id):{nom:"",cat:"neteja",prov:(D.compres.proveidors.find(x=>!x.baixa)||{}).id,unitat:"unitat",preu:1,actiu:true};
   overlay(hdr(id?"Editar producte":"Nou producte","Catàleg de comandes")+'<form class="form" id="fpc" novalidate>'+
     '<div class="field full"><label for="pc_n">Nom</label><input id="pc_n" value="'+esc(p.nom)+'"></div>'+
     '<div class="field"><label for="pc_c">Categoria</label><select id="pc_c">'+Object.entries(CATS_C).map(([k,v])=>'<option value="'+k+'"'+(p.cat===k?' selected':'')+'>'+esc(v.t)+'</option>').join("")+'</select></div>'+
-    '<div class="field"><label for="pc_p">Proveïdor</label><select id="pc_p">'+D.compres.proveidors.map(x=>'<option value="'+x.id+'"'+(p.prov===x.id?' selected':'')+'>'+esc(x.nom)+'</option>').join("")+'</select></div>'+
+    '<div class="field"><label for="pc_p">Proveïdor</label><select id="pc_p">'+D.compres.proveidors.filter(x=>!x.baixa||p.prov===x.id).map(x=>'<option value="'+x.id+'"'+(p.prov===x.id?' selected':'')+'>'+esc(x.nom)+'</option>').join("")+'</select></div>'+
     '<div class="field"><label for="pc_u">Format o unitat</label><input id="pc_u" value="'+esc(p.unitat)+'" placeholder="Ex.: paquet 12 u."></div>'+
     '<div class="field"><label for="pc_r">Preu (€)</label><input id="pc_r" type="number" step="0.01" min="0" value="'+(p.preu==null?"":p.preu)+'"></div>'+
     '<div class="field"><label for="pc_k">Codi del proveïdor</label><input id="pc_k" value="'+esc(p.codi||"")+'"></div>'+
     '<div class="field"><label for="pc_t">Surt al petitori</label><select id="pc_t"><option value="">Cap</option>'+Object.entries(PET_INFO).map(([k,v])=>'<option value="'+k+'"'+(p.pet===k?' selected':'')+'>'+esc(v.t)+'</option>').join("")+'</select></div>'+
     '<label class="check full"><input type="checkbox" id="pc_a"'+(p.actiu?' checked':'')+'>Es pot demanar</label><label class="check full"><input type="checkbox" id="pc_s"'+(p.nostock?' checked':'')+'>Ara no n\'hi ha en estoc</label>'+
-    '<div class="full alert" id="pcerr" hidden></div><div class="m-f full"><button type="button" class="btn ghost" data-close>Cancel·lar</button><button class="btn primary" type="submit">Desar</button></div></form>');
+    '<div class="full alert" id="pcerr" hidden></div><div class="m-f full">'+(id&&!p.baixa&&can("proveidors","B")?'<button type="button" class="btn danger" id="pcBaixa" style="margin-right:auto">Donar de baixa</button>':'')+'<button type="button" class="btn ghost" data-close>Cancel·lar</button><button class="btn primary" type="submit">Desar</button></div></form>');
+  { const b=$("#pcBaixa"); if(b) b.onclick=()=>baixaProd(id); }
   $("#fpc").onsubmit=e=>{ e.preventDefault(); const v=k=>$("#pc_"+k).value.trim(), er=$("#pcerr");
     if(!v("n")){ er.textContent="Cal el nom."; er.hidden=false; return; }
     if(D.compres.productes.some(x=>x.id!==id&&x.prov===v("p")&&norm(x.nom)===norm(v("n")))){ er.textContent="Aquest proveïdor ja té un producte amb aquest nom."; er.hidden=false; return; }
-    const o=id?p:{id:uid("cp")}; Object.assign(o,{nom:v("n"),cat:v("c"),prov:v("p"),unitat:v("u")||"unitat",preu:v("r")===""?null:Math.max(0,Number(v("r"))||0),codi:v("k"),pet:v("t"),nostock:$("#pc_s").checked,actiu:$("#pc_a").checked});
+    const o=id?p:{id:uid("cp")}; Object.assign(o,{nom:v("n"),cat:v("c"),prov:v("p"),unitat:v("u")||"unitat",preu:v("r")===""?null:Math.max(0,Number(v("r"))||0),codi:v("k"),pet:v("t"),nostock:$("#pc_s").checked,actiu:!o.baixa&&$("#pc_a").checked});
     if(!id) D.compres.productes.push(o); logCanvi(id?"Canvi de producte (comandes)":"Nou producte (comandes)",o.nom); save(); closeOverlay(); toast("Producte desat."); render(); };
+}
+/* Baixa de proveïdors i productes: no s'esborra res. Deixen de sortir a les llistes i a les comandes noves; es poden reactivar. */
+const comandesObertes = test => D.compres.comandes.filter(c=>["pendent","aprovada"].includes(c.estat)&&test(c));
+const nCom = n => n+" comanda"+(n>1?"es":"");
+function baixaProv(id){
+  const p=D.compres.proveidors.find(x=>x.id===id); if(!p||p.baixa||!can("proveidors","B")) return;
+  const prods=D.compres.productes.filter(x=>x.prov===id&&!x.baixa), ob=comandesObertes(c=>c.prov===id);
+  closeOverlay();
+  confirmMotiu("Donar de baixa "+p.nom,"Deixarà de sortir a la llista de proveïdors i no es podrà triar a les comandes noves"+(prods.length?". També es donaran de baixa els seus "+prods.length+" productes":"")+". Les dades i les comandes fetes es conserven i el podràs reactivar."+(ob.length?" Té "+nCom(ob.length)+" pendent d'aprovar o per rebre: no es toquen.":""),"Donar de baixa",m=>{
+    const d=isoAvui();
+    p.baixa={data:d,motiu:m,actiuAbans:p.actiu!==false}; p.actiu=false;
+    prods.forEach(x=>{ x.baixa={data:d,motiu:"Baixa del proveïdor: "+m,perProv:true,actiuAbans:x.actiu!==false}; x.actiu=false; });
+    logCanvi("Baixa de proveïdor",p.nom+(prods.length?" · i "+prods.length+" productes":""),m); save(); toast(p.nom+" s'ha donat de baixa."); render(); });
+}
+function reactivarProv(id){
+  const p=D.compres.proveidors.find(x=>x.id===id); if(!p||!p.baixa||!can("proveidors","B")) return;
+  const prods=D.compres.productes.filter(x=>x.prov===id&&x.baixa&&x.baixa.perProv);
+  p.actiu=p.baixa.actiuAbans!==false; delete p.baixa;
+  prods.forEach(x=>{ x.actiu=x.baixa.actiuAbans!==false; delete x.baixa; });
+  logCanvi("Reactivació de proveïdor",p.nom+(prods.length?" · i "+prods.length+" productes":"")); save(); toast(p.nom+" torna a estar actiu."); render();
+}
+function baixaProd(id){
+  const p=D.compres.productes.find(x=>x.id===id); if(!p||p.baixa||!can("proveidors","B")) return;
+  const ob=comandesObertes(c=>c.linies.some(l=>l.p===id));
+  closeOverlay();
+  confirmMotiu("Donar de baixa "+p.nom,"Deixarà de sortir al catàleg, als petitoris i a les comandes noves. Les comandes fetes el conserven i el podràs reactivar."+(ob.length?" Surt a "+nCom(ob.length)+" pendent d'aprovar o per rebre: no es toquen.":""),"Donar de baixa",m=>{
+    p.baixa={data:isoAvui(),motiu:m,actiuAbans:p.actiu!==false}; p.actiu=false;
+    logCanvi("Baixa de producte (comandes)",p.nom+" · "+provC(p.prov).nom,m); save(); toast(p.nom+" s'ha donat de baixa."); render(); });
+}
+function reactivarProd(id){
+  const p=D.compres.productes.find(x=>x.id===id); if(!p||!p.baixa||!can("proveidors","B")) return;
+  if(provC(p.prov).baixa){ toast("Primer cal reactivar el proveïdor ("+provC(p.prov).nom+")."); return; }
+  p.actiu=p.baixa.actiuAbans!==false; delete p.baixa;
+  logCanvi("Reactivació de producte (comandes)",p.nom+" · "+provC(p.prov).nom); save(); toast(p.nom+" torna a estar actiu."); render();
 }
 function formAdreces(){
   overlay(hdr("Adreces de lliurament","Comandes")+'<form class="form" id="fad" novalidate>'+D.casals.map(c=>'<div class="field full"><label for="ad_'+c.id+'">'+esc(c.nom)+'</label><input id="ad_'+c.id+'" value="'+esc(D.compres.adreces[c.id]||"")+'"></div>').join("")+'<div class="m-f full"><button type="button" class="btn ghost" data-close>Cancel·lar</button><button class="btn primary" type="submit">Desar</button></div></form>');
@@ -1753,6 +1790,9 @@ BIND.comandes = () => {
   const ea=$("#edAdr"); if(ea) ea.onclick=()=>formAdreces();
   const cfc=$("#cfgCorreuCom"); if(cfc) cfc.onclick=()=>formCorreuCom();
   document.querySelectorAll("[data-fprov]").forEach(r=>{ r.onclick=e=>{ if(e.target.closest("button")) return; formProv(r.dataset.fprov); }; r.onkeydown=e=>{ if(e.key==="Enter") formProv(r.dataset.fprov); }; });
+  { const b=$("#pvBx"); if(b) b.onclick=()=>{ S.pvBx=!S.pvBx; render(); }; const c=$("#cBx"); if(c) c.onclick=()=>{ S.cBx=!S.cBx; render(); }; }
+  document.querySelectorAll("[data-rprov]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); reactivarProv(b.dataset.rprov); });
+  document.querySelectorAll("[data-rprod]").forEach(b=>b.onclick=()=>reactivarProd(b.dataset.rprod));
   const pq=$("#pvQ"); if(pq) pq.oninput=()=>{ S.pvQ=pq.value; const pos=pq.selectionStart; render(); const n=$("#pvQ"); n.focus(); n.setSelectionRange(pos,pos); };
   const q=$("#cQ"); if(q) q.oninput=()=>{ S.cQ=q.value; const pos=q.selectionStart; render(); const n=$("#cQ"); n.focus(); n.setSelectionRange(pos,pos); };
   const cc=$("#cCat"); if(cc) cc.onchange=()=>{ S.cCat=cc.value; render(); };
@@ -1835,7 +1875,7 @@ async function pdfComanda(c){
 }
 /* ---------- Petitoris de comanda (bar-cafeteria, neteja, farmaciola i material de tallers) ---------- */
 const PET_INFO={bar:{t:"Bar-cafeteria",d:"Aigües, cafè i infusions, refrescos, llet, cerveses, sucre, snacks, licors, brioixeria i sucs.",ic:"cup"},net:{t:"Neteja",d:"Productes i estris de neteja, paper, bosses, guants i gots.",ic:"tool"},far:{t:"Farmaciola",d:"Material de primeres cures: tiretes, gasses, antisèptic i gel hidroalcohòlic.",ic:"heart"},tal:{t:"Material de tallers",d:"Material per a manualitats i tallers: cartolines, cola, llapis, llana, tisores i pintura.",ic:"act"}};
-const petProds = (k,prov) => D.compres.productes.filter(p=>p.pet===k&&(!prov||p.prov===prov));
+const petProds = (k,prov) => D.compres.productes.filter(p=>p.pet===k&&!p.baixa&&(!prov||p.prov===prov));
 const petProvs = k => { const o=(D.compres.petitoris&&D.compres.petitoris[k]&&D.compres.petitoris[k].provs)||[]; const extra=[...new Set(petProds(k).map(p=>p.prov))].filter(x=>!o.includes(x)); return o.concat(extra).filter(id=>petProds(k,id).some(p=>p.actiu)); };
 function nouPetitori(k){ if(!catsPermeses().includes(PET_CAT[k])){ toast("El teu perfil no pot fer aquesta comanda."); return; } const u=ME; S.petF={k,casal:S.casal==="tots"?"":S.casal,data:isoAvui(),nom:u?nomT(u):"",q:{},com:{}}; S.cTab="pet"; render(); window.scrollTo(0,0); }
 function petTotals(){ const F=S.petF, per={}; Object.entries(F.q).forEach(([id,q])=>{ if(q>0){ const p=prodC(id); per[p.prov]=(per[p.prov]||0)+q*(p.preu||0); } }); return per; }
