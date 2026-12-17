@@ -302,7 +302,7 @@ function caducarProves(){
   if(typeof can!=="function"||!can("inscripcions","M")||esResp()) return;
   const AV=isoAvui(); let n=0;
   D.activitats.forEach(a=>{ if(esPunt(a)||!a.prova) return; Object.keys(a.prova).forEach(sid=>{ if(!a.inscrits.includes(sid)) return; const i=infoProva(a,sid); if(!i||!i.baixa||i.baixa>AV) return;
-    a.inscrits=a.inscrits.filter(x=>x!==sid); delete a.prova[sid];
+    a.inscrits=a.inscrits.filter(x=>x!==sid); delete a.prova[sid]; histIns(a,sid,"fiprova");
     (a.provesAcabades=a.provesAcabades||[]).push({sid,data:AV,des:i.des});
     logCanvi("Baixa automàtica: prova acabada sense decidir",nomComplet(soci(sid))+" · "+a.nom+" · "+fdata(i.des)+"–"+fdata(i.ultima||i.des)); n++; });
     if(a.prova&&!Object.keys(a.prova).length) delete a.prova; });
@@ -311,23 +311,33 @@ function caducarProves(){
 const deProva = (a,sid) => !!(a&&a.prova&&a.prova[sid]);
 const provaDe = a => (a.prova?Object.keys(a.prova):[]).filter(x=>a.inscrits.includes(x)||a.espera.includes(x));
 function marcaProva(a, sid){ a.prova=a.prova||{}; a.prova[sid]={des:isoAvui(),per:quiSoc()}; }
+/* Historial d'altes i baixes de cada activitat (camp "hist"): no s'esborra mai, excepte si s'esborra la persona (dret de supressió). */
+const HIST_T={alta:"Alta",prova:"Alta de prova",espera:"Entra a la llista d'espera",placa:"Alta des de la llista d'espera",definitiva:"Passa a definitiva",baixa:"Baixa",treta:"Surt de la llista d'espera",fiprova:"Baixa: prova acabada"};
+function histIns(a,sid,t,m){ (a.hist=a.hist||[]).push(Object.assign({s:sid,t,d:isoAvui(),per:quiSoc()},m?{m:String(m).slice(0,140)}:{})); }
+const histDe = (a,sid) => (a.hist||[]).filter(h=>h.s===sid);
+const altaDe = (a,sid) => { const h=histDe(a,sid).filter(x=>["alta","prova","placa"].includes(x.t)).pop(); return h?h.d:null; };
+const esperaDes = (a,sid) => { const h=histDe(a,sid).filter(x=>x.t==="espera").pop(); return h?h.d:null; };
+/* Ordre alfabètic per cognoms i nom */
+const claveNom = s => s ? ((s.cognoms||"")+" "+(s.nom||"")).trim() : "~";
+const cmpNom = (p,q) => claveNom(p).localeCompare(claveNom(q),"ca",{sensitivity:"base"});
+const perNom = ids => ids.slice().sort((p,q)=>cmpNom(soci(p),soci(q)));
 function inscriure(a, sid, prova){
   if(a.inscrits.includes(sid)||a.espera.includes(sid)) return "ja";
   if(prova){ marcaProva(a,sid); logCanvi("Inscripció de prova",nomComplet(soci(sid))+" · "+a.nom); }
-  if(a.inscrits.length < a.places){ a.inscrits.push(sid); save(); return "inscrit"; }
-  a.espera.push(sid); save(); return "espera";
+  if(a.inscrits.length < a.places){ a.inscrits.push(sid); histIns(a,sid,prova?"prova":"alta"); save(); return "inscrit"; }
+  a.espera.push(sid); histIns(a,sid,"espera",prova?"de prova":""); save(); return "espera";
 }
 /* Baixa: la plaça queda lliure. Ningú no entra sol des de la llista d'espera: ho decideix la coordinació o la professional
    (botó «Donar-li la plaça» a la llista de l'activitat). */
 const avisEspera = a => (a.espera.length && a.inscrits.length<a.places) ? " Hi ha "+a.espera.length+" a l'espera: decidiu qui ocupa la plaça (botó Llista)." : "";
 function donarPlaca(a, sid){
   if(!a.espera.includes(sid) || a.inscrits.length>=a.places) return false;
-  a.espera=a.espera.filter(x=>x!==sid); a.inscrits.push(sid); logCanvi("Plaça donada des de la llista d'espera",nomComplet(soci(sid))+" · "+a.nom); save(); return true;
+  a.espera=a.espera.filter(x=>x!==sid); a.inscrits.push(sid); histIns(a,sid,"placa",deProva(a,sid)?"de prova":""); logCanvi("Plaça donada des de la llista d'espera",nomComplet(soci(sid))+" · "+a.nom); save(); return true;
 }
-function baixa(a, sid){
+function baixa(a, sid, motiu){
   let promo=null;
-  if(a.inscrits.includes(sid)) a.inscrits = a.inscrits.filter(x=>x!==sid);
-  else a.espera = a.espera.filter(x=>x!==sid);
+  if(a.inscrits.includes(sid)){ a.inscrits = a.inscrits.filter(x=>x!==sid); histIns(a,sid,"baixa",motiu); }
+  else if(a.espera.includes(sid)){ a.espera = a.espera.filter(x=>x!==sid); histIns(a,sid,"treta",motiu); }
   if(a.prova&&a.prova[sid]){ delete a.prova[sid]; if(!Object.keys(a.prova).length) delete a.prova; }
   save(); return promo;
 }
@@ -1061,7 +1071,7 @@ BIND.inici = () => { bindCheckin(); bindAbsencies(); document.querySelectorAll("
 VIEWS.socis = () => {
   const q=S.q.trim().toLowerCase();
   const fk=s=> s.baixa ? "baixa" : s.acollida&&!s.acollida.completada ? "acollida" : (alertesDe(s).length ? "alerta" : "activa");
-  const list=D.socis.filter(inCasal).filter(s=> (S.fq==="baixa" ? s.baixa : !s.baixa && (S.fq==="tots"||fk(s)===S.fq)) && (!q || (nomComplet(s)+" "+s.num+" "+s.tel).toLowerCase().includes(q)));
+  const list=D.socis.filter(inCasal).filter(s=> (S.fq==="baixa" ? s.baixa : !s.baixa && (S.fq==="tots"||fk(s)===S.fq)) && (!q || (nomComplet(s)+" "+s.num+" "+s.tel).toLowerCase().includes(q))).sort(cmpNom);
   return '<div class="head"><div><h1>Persones usuàries</h1><p>'+D.socis.filter(inCasal).filter(x=>!x.baixa).length+' persones actives'+(S.casal!=="tots"?' a '+esc(casal(S.casal).nom):'')+'.</p></div><button class="btn primary" id="nouSoci">'+ICON.plus+'Nova persona</button></div>'+
   '<div class="toolbar"><label class="search">'+ICON.search+'<input id="q" type="search" placeholder="Cerca per nom, número o telèfon" value="'+esc(S.q)+'" aria-label="Cerca persones"></label>'+
   '<div class="filters" role="group" aria-label="Estat">'+[["tots","Totes"],["activa","Actives"]].concat(can("seguiment","C")?[["acollida","En acollida"],["alerta","Amb alerta"]]:[]).concat([["baixa","Baixes"]]).map(f=>'<button data-fq="'+f[0]+'" aria-pressed="'+(S.fq===f[0])+'">'+f[1]+'</button>').join("")+'</div></div>'+
@@ -1076,6 +1086,9 @@ BIND.socis = () => {
   document.querySelectorAll("[data-soci]").forEach(r=>{ r.onclick=()=>fitxaSoci(r.dataset.soci); r.onkeydown=e=>{ if(e.key==="Enter") fitxaSoci(r.dataset.soci); }; });
 };
 
+function histPersonaHTML(sid){
+  const H=D.activitats.flatMap(a=>(a.hist||[]).filter(h=>h.s===sid).map(h=>Object.assign({a},h))).sort((p,q)=>q.d.localeCompare(p.d));
+  return '<details class="note" style="margin:0"><summary style="cursor:pointer;font-weight:700">Historial d\'activitats ('+H.length+')</summary>'+(H.length?'<div class="list" style="margin-top:6px">'+H.map(h=>'<div class="row" style="padding:6px 0"><span class="num" style="width:78px;flex:none">'+fdata(h.d)+'</span><div class="t"><b>'+esc(h.a.nom)+(h.a.casal&&soci(sid)&&h.a.casal!==soci(sid).casal?' <span class="chip">'+esc(casal(h.a.casal).curt)+'</span>':'')+'</b><span>'+esc(HIST_T[h.t]||h.t)+(h.m?' · '+esc(h.m):'')+'</span></div></div>').join("")+'</div>':'<p style="margin:6px 0 0">Encara no hi ha moviments registrats. Les altes i baixes es guarden a partir del 17/12/2026; les inscripcions anteriors surten com a «alta anterior al registre».</p>')+'</details>'; }
 function fitxaSoci(id){
   const s=soci(id); const acts=activitatsDe(id), esp=esperaDe(id);
   const aut=[["imatge","Drets d'imatge"],["dades","Tractament de dades"],["domiciliacio","Domiciliació bancària"]];
@@ -1092,9 +1105,10 @@ function fitxaSoci(id){
   (esCoord()?'<div><div class="section-t">Dades administratives <span class="chip" style="margin-left:6px">Confidencial</span></div><dl class="dl" style="margin-top:8px"><dt>DNI/NIE</dt><dd class="num">'+esc((s.priv&&s.priv.dni)||"—")+'</dd><dt>Compte bancari</dt><dd class="num"><span id="fsIban">'+esc(ibanMask(s.priv&&s.priv.iban))+'</span>'+(s.priv&&s.priv.iban?' <button class="btn sm ghost" id="fsIbanVeure">Mostrar</button>':'')+'</dd><dt>Representant legal</dt><dd>'+esc((s.priv&&s.priv.repr)||"—")+'</dd>'+(s.priv&&s.priv.titular?'<dt>Titular del compte</dt><dd>'+esc(s.priv.titular)+'</dd>':'')+'<dt>Mandat SEPA</dt><dd>'+(s.priv&&s.priv.mandat?fdLlarga(s.priv.mandat):'—')+'</dd></dl></div>':'')+
   '<div><div class="section-t">Autoritzacions</div><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">'+aut.map(a=>'<div style="display:flex;justify-content:space-between"><span>'+a[1]+'</span>'+(s.aut[a[0]]?'<span class="chip good">Signada</span>':'<span class="chip">No</span>')+'</div>').join("")+'</div></div>'+
   (s.obs?'<div><div class="section-t">Observacions per a l\'activitat</div><p class="note" style="margin:8px 0 0">'+esc(s.obs)+'</p></div>':'')+
-  '<div><div class="section-t">Activitats ('+acts.length+')</div><div class="list" style="margin-top:4px">'+(acts.length? acts.map(a=>'<div class="row"><div class="t"><b>'+esc(a.nom)+'</b><span>'+horari(a)+'</span></div><button class="btn sm ghost danger" data-baixa="'+a.id+'">Donar de baixa</button></div>').join("") : '<div class="empty">Encara no fa cap activitat.</div>')+
-  esp.map(a=>'<div class="row"><div class="t"><b>'+esc(a.nom)+'</b><span>Llista d\'espera · posició '+(a.espera.indexOf(id)+1)+'</span></div><span class="chip warn">Espera</span></div>').join("")+'</div></div>'+
-  '<button class="btn" id="insSoci">'+ICON.plus+'Inscriure a una activitat</button>'+
+  '<div><div class="section-t">Activitats ('+acts.length+')</div><div class="list" style="margin-top:4px">'+(acts.length? acts.map(a=>'<div class="row"><div class="t"><b>'+esc(a.nom)+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+'</b><span>'+horari(a)+' · '+(altaDe(a,id)?'alta '+fdata(altaDe(a,id)):'alta anterior al registre')+'</span></div><button class="btn sm ghost danger" data-baixa="'+a.id+'">Donar de baixa</button></div>').join("") : '<div class="empty">Encara no fa cap activitat.</div>')+
+  esp.map(a=>'<div class="row"><div class="t"><b>'+esc(a.nom)+'</b><span>Llista d\'espera · posició '+(a.espera.indexOf(id)+1)+(esperaDes(a,id)?' · des del '+fdata(esperaDes(a,id)):'')+'</span></div><span class="chip crit">Espera</span></div>').join("")+'</div></div>'+
+  histPersonaHTML(id)+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="insSoci">'+ICON.plus+'Inscriure a una activitat</button><button class="btn" id="fsSepa">'+ICON.print+'Full de domiciliació (SEPA)</button></div>'+
   '<p class="note" style="margin:0">Les dades de salut no es guarden aquí. Només observacions pràctiques per a l\'activitat, amb consentiment.</p>';
   const o=overlay(html,true);
   o.querySelectorAll("[data-baixa]").forEach(b=>b.onclick=()=>{ const a=D.activitats.find(x=>x.id===b.dataset.baixa); baixa(a,id); toast("Baixa feta."+avisEspera(a)); render(); fitxaSoci(id); });
@@ -1103,11 +1117,12 @@ function fitxaSoci(id){
   o.querySelector("#fsSeg").onclick=()=>formSeguiment(id);
   const fd=o.querySelector("#fsDer"); if(fd) fd.onclick=()=>formDerivacio(id);
   const fa=o.querySelector("#fsAco"); if(fa) fa.onclick=()=>formAcollida(id);
+  o.querySelector("#fsSepa").onclick=()=>fullSepa(id);
   o.querySelector("#insSoci").onclick=()=>{ S.insProva=false;
     const disp=D.activitats.filter(a=>!a.inscrits.includes(id) && !a.espera.includes(id) && (!esPunt(a)||a.data>=isoAvui())).sort((p,q)=>((p.casal!==s.casal)-(q.casal!==s.casal))||ordAct(p,q));
     const pinta=()=>{ overlay(hdr("Inscriure "+s.nom,"Tria l'activitat")+tipusInsHTML()+'<div class="list">'+disp.map(a=>'<div class="row"><div class="t"><b>'+esc(a.nom)+(a.casal!==s.casal?' <span class="chip">'+esc(casal(a.casal).curt)+'</span>':'')+'</b><span>'+horari(a)+' · '+a.inscrits.length+'/'+a.places+'</span></div><button class="btn sm '+(a.inscrits.length<a.places?'primary':'')+'" data-a="'+a.id+'">'+(a.inscrits.length<a.places?'Inscriure':'A l\'espera')+'</button></div>').join("")+'</div>');
     bindTipusIns(pinta);
-    document.querySelectorAll(".modal [data-a]").forEach(b=>b.onclick=()=>{ const a=D.activitats.find(x=>x.id===b.dataset.a); const r=inscriure(a,id,S.insProva); toast((r==="inscrit"? s.nom+" inscrit/a a "+a.nom : s.nom+" a la llista d'espera (posició "+a.espera.length+")")+(S.insProva?", de prova.":".")); render(); fitxaSoci(id); }); };
+    document.querySelectorAll(".modal [data-a]").forEach(b=>b.onclick=()=>{ const a=D.activitats.find(x=>x.id===b.dataset.a); const r=inscriure(a,id,S.insProva); toast((r==="inscrit"? s.nom+" inscrit/a a "+a.nom : s.nom+" a la llista d'espera (posició "+a.espera.length+")")+(S.insProva?", de prova.":".")); render(); fitxaSoci(id); if(r==="inscrit"&&!S.insProva) proposaSepa(id,a); }); };
     pinta();
   };
 }
@@ -1125,10 +1140,10 @@ function formSoci(id){
   [["imatge","Drets d'imatge"],["dades","Tractament de dades personals"],["domiciliacio","Domiciliació bancària de les tarifes"]].map(a=>'<label class="check"><input type="checkbox" id="f_a_'+a[0]+'"'+(s.aut[a[0]]?' checked':'')+'>'+a[1]+'</label>').join("")+'</div>'+
   '<div class="field full"><label for="f_obs">Observacions per a l\'activitat (opcional)</label><textarea id="f_obs" rows="2" placeholder="Ex.: necessita seure a prop de la porta">'+esc(s.obs)+'</textarea></div>'+
   '<div class="full alert" id="ferr" hidden></div><div class="m-f full">'+(id?'<button type="button" class="btn danger" id="delSoci" style="margin-right:auto">Esborrar</button>'+(s.baixa?'<button type="button" class="btn" id="altaSoci">Reactivar</button>':'<button type="button" class="btn" id="baixaSoci">Donar de baixa</button>'):'')+'<button type="button" class="btn ghost" data-close>Cancel·lar</button><button class="btn primary" type="submit">'+(id?"Desar canvis":"Donar d'alta")+'</button></div></form>');
-  const bs=$("#baixaSoci"); if(bs) bs.onclick=()=>confirmMotiu("Donar de baixa "+s.nom,"Deixarà d'aparèixer a les llistes i sortirà de totes les activitats. Les dades es conserven.","Donar de baixa",m=>{ s.baixa={data:isoAvui(),motiu:m}; D.apats.reserves.forEach(r=>{ if(r.soci===id&&resVigent(r)) r.fins=isoAvui(); }); D.activitats.forEach(a=>{ if(a.inscrits.includes(id)||a.espera.includes(id)) baixa(a,id); }); logCanvi("Baixa de persona",nomComplet(s),m); save(); toast(s.nom+" és baixa."); render(); });
+  const bs=$("#baixaSoci"); if(bs) bs.onclick=()=>confirmMotiu("Donar de baixa "+s.nom,"Deixarà d'aparèixer a les llistes i sortirà de totes les activitats. Les dades es conserven.","Donar de baixa",m=>{ s.baixa={data:isoAvui(),motiu:m}; D.apats.reserves.forEach(r=>{ if(r.soci===id&&resVigent(r)) r.fins=isoAvui(); }); D.activitats.forEach(a=>{ if(a.inscrits.includes(id)||a.espera.includes(id)) baixa(a,id,"Baixa de la persona: "+m); }); logCanvi("Baixa de persona",nomComplet(s),m); save(); toast(s.nom+" és baixa."); render(); });
   const as=$("#altaSoci"); if(as) as.onclick=()=>{ delete s.baixa; logCanvi("Reactivació de persona",nomComplet(s)); save(); closeOverlay(); toast(s.nom+" torna a estar activa."); render(); };
   const ds=$("#delSoci"); if(ds) ds.onclick=()=>confirmMotiu("Esborrar "+nomComplet(s),"S'esborren la fitxa, les inscripcions, els seguiments i les reserves. No es pot desfer. Fes-ho només si la persona exerceix el dret de supressió o és un registre duplicat.","Esborrar definitivament",m=>{
-    D.activitats.forEach(a=>{ a.inscrits=a.inscrits.filter(x=>x!==id); a.espera=a.espera.filter(x=>x!==id); }); D.seguiments=D.seguiments.filter(x=>x.soci!==id); D.derivacions=D.derivacions.filter(x=>x.soci!==id); D.apats.reserves=D.apats.reserves.filter(x=>x.soci!==id);
+    D.activitats.forEach(a=>{ a.inscrits=a.inscrits.filter(x=>x!==id); a.espera=a.espera.filter(x=>x!==id); if(a.hist) a.hist=a.hist.filter(h=>h.s!==id); }); D.seguiments=D.seguiments.filter(x=>x.soci!==id); D.derivacions=D.derivacions.filter(x=>x.soci!==id); D.apats.reserves=D.apats.reserves.filter(x=>x.soci!==id);
     D.socis=D.socis.filter(x=>x.id!==id); logCanvi("Esborrat de persona","Núm. "+s.num,m); save(); toast("Persona esborrada."); render(); });
   $("#fs").onsubmit=e=>{ e.preventDefault();
     const v=k=>$("#f_"+k).value.trim();
@@ -1213,7 +1228,7 @@ function bindProves(){
   document.querySelectorAll("[data-pfok]").forEach(b=>b.onclick=()=>{ const {x}=pa(b.dataset.pfok); if(x){ x.vist=true; save(); render(); } });
   document.querySelectorAll("[data-pfre]").forEach(b=>b.onclick=()=>{ const {a,sid,x}=pa(b.dataset.pfre); if(!a) return; const r=inscriure(a,sid,false); if(x) x.vist=true; logCanvi("Alta definitiva després de la baixa automàtica",nomComplet(soci(sid))+" · "+a.nom); save(); toast(soci(sid).nom+(r==="inscrit"?" queda inscrit/a de manera definitiva.":r==="ja"?" ja hi era.":" va a la llista d'espera: l'activitat és plena.")); render(); });
   const get=v=>{ const [aid,sid]=v.split("|"); return {a:D.activitats.find(x=>x.id===aid),sid}; };
-  document.querySelectorAll("[data-pdef]").forEach(b=>b.onclick=()=>{ const {a,sid}=get(b.dataset.pdef); if(!a) return; delete a.prova[sid]; if(!Object.keys(a.prova).length) delete a.prova; logCanvi("Alta definitiva (després de la prova)",nomComplet(soci(sid))+" · "+a.nom); save(); toast(soci(sid).nom+" queda inscrit/a de manera definitiva a "+a.nom+". Es cobrarà a partir d'aquest mes."); render(); });
+  document.querySelectorAll("[data-pdef]").forEach(b=>b.onclick=()=>{ const {a,sid}=get(b.dataset.pdef); if(!a) return; delete a.prova[sid]; histIns(a,sid,"definitiva"); if(!Object.keys(a.prova).length) delete a.prova; logCanvi("Alta definitiva (després de la prova)",nomComplet(soci(sid))+" · "+a.nom); save(); toast(soci(sid).nom+" queda inscrit/a de manera definitiva a "+a.nom+". Es cobrarà a partir d'aquest mes."); render(); });
   document.querySelectorAll("[data-pbaixa]").forEach(b=>b.onclick=()=>{ const {a,sid}=get(b.dataset.pbaixa); if(!a) return; confirmar("Baixa de "+soci(sid).nom,"Deixa la prova de «"+a.nom+"» i allibera la plaça. No se li cobrarà res.","Donar de baixa",()=>{ baixa(a,sid); logCanvi("Baixa després de la prova",nomComplet(soci(sid))+" · "+a.nom); save(); toast("Baixa feta."+avisEspera(a)); render(); }); });
 }
 BIND.activitats = () => {
@@ -1240,7 +1255,7 @@ function inscriureModal(aid, q){
     box.querySelectorAll("[data-s2]").forEach(b=>b.onclick=()=>{ const s=soci(b.dataset.s2)||L.find(x=>x.id===b.dataset.s2); const r=inscriure(a,b.dataset.s2,S.insProva); logCanvi("Inscripció d'una persona d'un altre casal",nomComplet(s)+" · "+a.nom+" ("+casal(a.casal).curt+")"); save(); toast(s.nom+(r==="inscrit"?" inscrit/a":" a la llista d'espera")+" (persona de "+((casal(s.casal)||{}).curt||"un altre casal")+")."); render(); inscriureModal(aid, $("#qi")?$("#qi").value:""); }); },250); };
   const qi=$("#qi"); qi.oninput=()=>{ const p=qi.selectionStart; inscriureModal(aid, qi.value); const n=$("#qi"); n.focus(); n.setSelectionRange(p,p); };
   bindTipusIns(()=>inscriureModal(aid, $("#qi")?$("#qi").value:""));
-  document.querySelectorAll(".modal [data-s]").forEach(b=>b.onclick=()=>{ const s=soci(b.dataset.s); const r=inscriure(a,s.id,S.insProva); toast((r==="inscrit"? s.nom+" inscrit/a" : s.nom+" a la llista d'espera (posició "+a.espera.length+")")+(S.insProva?" de prova (no es cobra).":".")); render(); inscriureModal(aid, $("#qi")?$("#qi").value:""); });
+  document.querySelectorAll(".modal [data-s]").forEach(b=>b.onclick=()=>{ const s=soci(b.dataset.s); const r=inscriure(a,s.id,S.insProva); toast((r==="inscrit"? s.nom+" inscrit/a" : s.nom+" a la llista d'espera (posició "+a.espera.length+")")+(S.insProva?" de prova (no es cobra).":".")); render(); inscriureModal(aid, $("#qi")?$("#qi").value:""); if(r==="inscrit"&&!S.insProva) proposaSepa(s.id,a); });
 }
 /* ---------- Passar llista de diversos dies (llistes en paper) ----------
    Graella: persones inscrites × sessions (fins a 6, les més recents fins a la data triada). Es marca qui hi era i es desa tot de cop.
@@ -1251,13 +1266,14 @@ function llistaDies(aid, fins){
   const a=D.activitats.find(x=>x.id===aid); if(!a) return; fins=fins||isoAvui(); if(fins>isoAvui()) fins=isoAvui();
   const ses=sessionsFins(a,fins,6), tanc=d=>!!D.mesosTancats[d.slice(0,7)], ed=can("llista","E");
   const gent=a.inscrits.slice().concat(Object.keys(D.assist).filter(k=>k.startsWith(a.id+"|")&&ses.includes(k.split("|")[1])).flatMap(k=>D.assist[k]).filter(x=>!a.inscrits.includes(x)));
-  const ids=[...new Set(gent)].filter(x=>soci(x)).sort((p,q)=>nomComplet(soci(p)).localeCompare(nomComplet(soci(q)),"ca"));
+  const altres=[...new Set(gent)].filter(x=>soci(x)&&!a.inscrits.includes(x)&&!a.espera.includes(x));
+  const ids=[...perNom(a.inscrits.filter(x=>soci(x))),...perNom(a.espera.filter(x=>soci(x))),...perNom(altres)];
   const prev=ses.length?addDays(ses[0],-1):null;
   overlay(hdr("Passar llista de diversos dies",a.nom+" · "+horari(a))+
     '<p class="note" style="margin:0">Per entrar les llistes en paper: marca qui hi era a cada sessió i prem «Desar». Només es desen les columnes que toquis. '+(ed?'':'El teu perfil només pot consultar.')+'</p>'+
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn sm" id="ldAnt"'+(prev&&sessionsFins(a,prev,1).length?'':' disabled')+'>← Sessions anteriors</button>'+(fins<isoAvui()?'<button class="btn sm" id="ldSeg">Sessions següents →</button>':'')+'<span class="chip">'+(ses.length?fdata(ses[0])+' – '+fdata(ses[ses.length-1]):'Cap sessió')+'</span></div>'+
     (ses.length&&ids.length?'<div class="tablewrap ld-wrap"><table class="ld"><thead><tr><th class="ld-n">Persona</th>'+ses.map(d=>{ const has=!!D.assist[a.id+"|"+d]; return '<th class="ld-c'+(tanc(d)?' ld-t':'')+'" data-col="'+d+'"><span>'+DIES7[wd(d)]+'</span>'+fdata(d)+(has?'<small>desada</small>':'<small>sense llista</small>')+(tanc(d)?'<small>mes tancat</small>':ed?'<button type="button" class="btn sm ghost ld-tots" data-tots="'+d+'">Tots</button>':'')+'</th>'; }).join("")+'<th class="ld-c">Total</th></tr></thead><tbody>'+
-      ids.map(id=>{ const s=soci(id); return '<tr data-r="'+id+'"><td class="ld-n"><b>'+esc(nomComplet(s))+'</b>'+(s.casal&&s.casal!==a.casal?' <span class="chip">'+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+(deProva(a,id)?' <span class="chip warn">Prova</span>':'')+(!a.inscrits.includes(id)?' <span class="chip">Ja no hi és</span>':'')+'</td>'+
+      ids.map(id=>{ const s=soci(id); return '<tr data-r="'+id+'"><td class="ld-n"><b>'+esc(nomComplet(s))+'</b>'+(s.casal&&s.casal!==a.casal?' <span class="chip">'+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+(a.espera.includes(id)?' <span class="chip crit">Llista d\'espera</span>':!a.inscrits.includes(id)?' <span class="chip">Ja no hi és</span>':'')+'</td>'+
         ses.map(d=>{ const on=(D.assist[a.id+"|"+d]||[]).includes(id); return '<td class="ld-c"><button type="button" class="ld-x" data-x="'+d+'|'+id+'" aria-pressed="'+on+'" aria-label="'+esc(nomComplet(s))+' · '+fdata(d)+'"'+(tanc(d)||!ed?' disabled':'')+'>'+(on?'✓':'')+'</button></td>'; }).join("")+'<td class="ld-c num ld-tot"></td></tr>'; }).join("")+
       '</tbody><tfoot><tr><td class="ld-n"><b>Presents</b></td>'+ses.map(d=>'<td class="ld-c num" data-sum="'+d+'"></td>').join("")+'<td></td></tr></tfoot></table></div>'
       :'<div class="empty">'+(ses.length?'No hi ha persones inscrites.':'No hi ha sessions fins a aquesta data.')+'</div>')+
@@ -1297,14 +1313,18 @@ function anularSessio(aid){
     a.anul=a.anul||[]; a.anul.push({d,m}); logCanvi("Sessió anul·lada",a.nom+" · "+fdata(d),m); save(); toast("Sessió del "+fdata(d)+" anul·lada. Les altres setmanes no canvien."); render(); llistaAct(aid); };
   document.querySelectorAll(".modal [data-rec]").forEach(b=>b.onclick=()=>{ a.anul=a.anul.filter(x=>x.d!==b.dataset.rec); logCanvi("Sessió recuperada",a.nom+" · "+fdata(b.dataset.rec)); save(); toast("Sessió recuperada."); render(); anularSessio(aid); });
 }
+function histActHTML(a){ const H=(a.hist||[]).slice().reverse();
+  return '<details class="note" style="margin:0"><summary style="cursor:pointer;font-weight:700">Historial d\'altes i baixes ('+H.length+')</summary>'+(H.length?'<div class="list" style="margin-top:6px">'+H.slice(0,200).map(h=>'<div class="row" style="padding:6px 0"><span class="num" style="width:78px;flex:none">'+fdata(h.d)+'</span><div class="t"><b>'+esc(nomComplet(soci(h.s)))+'</b><span>'+esc(HIST_T[h.t]||h.t)+(h.m?' · '+esc(h.m):'')+(h.per?' · '+esc(h.per):'')+'</span></div></div>').join("")+'</div>':'<p style="margin:6px 0 0">Encara no hi ha moviments registrats. Les altes i baixes es guarden a partir del 17/12/2026.</p>')+'</details>'; }
 function llistaAct(aid){
   const a=D.activitats.find(x=>x.id===aid); const ses=darreraSessio(a), key=a.id+"|"+ses, pres=D.assist[key]||[];
   overlay(hdr(a.nom, horari(a)+" · "+sala(a.sala).nom)+
   '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap"><button class="btn sm primary" id="prLl">'+ICON.print+'Imprimir la llista</button>'+(can("activitats","M")||can("activitats","B")?(can("activitats","M")?'<button class="btn sm" id="edAct">Editar</button>'+(esPunt(a)?'':'<button class="btn sm" id="anAct">Anul·lar una sessió</button>'):'')+(can("activitats","B")?'<button class="btn sm ghost danger" id="delAct">Esborrar activitat</button>':''):'')+'</div>'+
   '<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Passar llista de la sessió de '+DIES7[wd(ses)].toLowerCase()+' '+fdata(ses)+': '+pres.length+' de '+a.inscrits.length+' presents.</span><button class="btn sm" id="ldOpen">Llistes en paper: diversos dies</button></div>'+
   (a.extres?'<div class="note">Autocar: <b>'+a.inscrits.filter(x=>exA(a,x).au).length+'</b> · Transport adaptat: <b>'+a.inscrits.filter(x=>exA(a,x).ta).length+'</b></div>':'')+
-  '<div><div class="section-t">Inscrits ('+a.inscrits.length+'/'+a.places+')</div><div class="list">'+(a.inscrits.map((id,i)=>{const s=soci(id); const hi=pres.includes(id); return '<div class="row"><span class="num" style="width:22px;color:var(--muted)">'+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+(s.casal&&s.casal!==a.casal?' <span class="chip">De '+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+'</b>'+(can("persones","C")?'<span class="num">'+esc(s.tel)+'</span>':'')+(a.extres?'<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button class="tog" data-ex="au|'+id+'" aria-pressed="'+!!exA(a,id).au+'">Autocar</button><button class="tog" data-ex="ta|'+id+'" aria-pressed="'+!!exA(a,id).ta+'">T. adaptat</button><input data-exc="'+id+'" value="'+esc(exA(a,id).ct||"")+'" placeholder="Persona de contacte i telèfon" aria-label="Persona de contacte de '+esc(nomComplet(s))+'" style="flex:1;min-width:160px"></span>':'')+'</div><button class="tog" data-pl="'+id+'" aria-pressed="'+hi+'">'+(hi?'Present':'Absent')+'</button><button class="btn sm ghost danger" data-b="'+id+'">Baixa</button></div>';}).join("")||'<div class="empty">Encara no hi ha inscrits.</div>')+'</div></div>'+
-  '<div><div class="section-t">Llista d\'espera ('+a.espera.length+')</div><div class="list">'+(a.espera.map((id,i)=>{const s=soci(id); return '<div class="row"><span class="chip warn num">'+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+(s.casal&&s.casal!==a.casal?' <span class="chip">De '+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+'</b><span>'+(a.inscrits.length<a.places?'Hi ha plaça lliure: decidiu si entra':'Esperant plaça')+(can("persones","C")&&s.tel?' · '+esc(s.tel):'')+'</span></div>'+(a.inscrits.length<a.places?'<button class="btn sm primary" data-epro="'+id+'">Donar-li la plaça</button>':'')+'<button class="btn sm ghost" data-b="'+id+'">Treure</button></div>';}).join("")||'<div class="empty">Ningú en espera.</div>')+'</div></div>');
+  '<div class="legend" style="margin:0"><span><span class="chip warn">De prova</span> encara no es cobra</span><span><span class="chip crit">Llista d\'espera</span> no té plaça</span><span>Ordre alfabètic per cognoms</span></div>'+
+  '<div><div class="section-t">Inscrits ('+a.inscrits.length+'/'+a.places+')</div><div class="list">'+(perNom(a.inscrits).map((id,i)=>{const s=soci(id)||{nom:"?",cognoms:"",tel:""}; const hi=pres.includes(id), al=altaDe(a,id); return '<div class="row"'+(deProva(a,id)?' style="background:var(--warn-soft);border-radius:12px;padding-left:8px;padding-right:8px"':'')+'><span class="num" style="width:22px;color:var(--muted)">'+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+(s.casal&&s.casal!==a.casal?' <span class="chip">De '+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+'</b><span>'+(al?'Alta '+fdata(al):'Alta anterior al registre')+(can("persones","C")&&s.tel?' · <span class="num">'+esc(s.tel)+'</span>':'')+'</span>'+(a.extres?'<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button class="tog" data-ex="au|'+id+'" aria-pressed="'+!!exA(a,id).au+'">Autocar</button><button class="tog" data-ex="ta|'+id+'" aria-pressed="'+!!exA(a,id).ta+'">T. adaptat</button><input data-exc="'+id+'" value="'+esc(exA(a,id).ct||"")+'" placeholder="Persona de contacte i telèfon" aria-label="Persona de contacte de '+esc(nomComplet(s))+'" style="flex:1;min-width:160px"></span>':'')+'</div><button class="tog" data-pl="'+id+'" aria-pressed="'+hi+'">'+(hi?'Present':'Absent')+'</button><button class="btn sm ghost danger" data-b="'+id+'">Baixa</button></div>';}).join("")||'<div class="empty">Encara no hi ha inscrits.</div>')+'</div></div>'+
+  '<div><div class="section-t">Llista d\'espera ('+a.espera.length+')</div><div class="list">'+(perNom(a.espera).map(id=>{const s=soci(id)||{nom:"?",cognoms:"",tel:""}, i=a.espera.indexOf(id), ed=esperaDes(a,id); return '<div class="row" style="background:var(--crit-soft);border-radius:12px;padding-left:8px;padding-right:8px"><span class="chip crit num" title="Ordre d\'arribada a la llista">Nº '+(i+1)+'</span><div class="t"><b>'+esc(nomComplet(s))+(deProva(a,id)?' <span class="chip warn">De prova</span>':'')+(s.casal&&s.casal!==a.casal?' <span class="chip">De '+esc((casal(s.casal)||{}).curt||"")+'</span>':'')+'</b><span>'+(ed?'En espera des del '+fdata(ed)+' · ':'')+(a.inscrits.length<a.places?'Hi ha plaça lliure: decidiu si entra':'Esperant plaça')+(can("persones","C")&&s.tel?' · '+esc(s.tel):'')+'</span></div>'+(a.inscrits.length<a.places?'<button class="btn sm primary" data-epro="'+id+'">Donar-li la plaça</button>':'')+'<button class="btn sm ghost" data-b="'+id+'">Treure</button></div>';}).join("")||'<div class="empty">Ningú en espera.</div>')+'</div></div>'+
+  histActHTML(a));
   document.querySelectorAll(".modal [data-b]").forEach(b=>b.onclick=()=>{ baixa(a,b.dataset.b); toast("Fet."+avisEspera(a)); render(); llistaAct(aid); });
   document.querySelectorAll(".modal [data-epro]").forEach(b=>b.onclick=()=>{ const sid=b.dataset.epro; if(donarPlaca(a,sid)) toast(soci(sid).nom+" ja és inscrit/a a "+a.nom+(deProva(a,sid)?" (de prova).":".")); render(); llistaAct(aid); });
   const lo=$("#ldOpen"); if(lo) lo.onclick=()=>llistaDies(aid);
@@ -1968,8 +1988,9 @@ async function pdfLlista(aid){
     doc.setFillColor(...fosc); doc.rect(M,y,W-2*M,7,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(7.8); doc.setTextColor(255,255,255);
     cols.forEach(c=>txt(c.t,c.box?c.x+c.w/2:c.x+2,y+4.7,c.box?{align:"center"}:{})); y+=7; };
   const salt=(tit,sub)=>{ if(y>268){ doc.addPage(); cap(); y=36; capT(tit+" (continuació)",sub); } };
-  const fila=(i,sid,nota,col)=>{ const s=soci(sid)||{nom:"?",cognoms:""}, ex=exA(a,sid), rh=nota?9.5:7.5;
-    if(i%2){ doc.setFillColor(250,248,255); doc.rect(M,y,W-2*M,rh,"F"); }
+  const fila=(i,sid,nota,col,fons)=>{ const s=soci(sid)||{nom:"?",cognoms:""}, ex=exA(a,sid), rh=nota?9.5:7.5;
+    if(fons){ doc.setFillColor(...fons); doc.rect(M,y,W-2*M,rh,"F"); doc.setFillColor(...(col||gris)); doc.rect(M,y,1.2,rh,"F"); }
+    else if(i%2){ doc.setFillColor(250,248,255); doc.rect(M,y,W-2*M,rh,"F"); }
     doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...gris); txt(i+1,cols[0].x+2,y+5);
     doc.setTextColor(...fosc); doc.setFont("helvetica","bold"); txt(doc.splitTextToSize(nomComplet(s)+(s.casal&&s.casal!==a.casal?" ("+((casal(s.casal)||{}).curt||"")+")":""),cols[1].w-3)[0],cols[1].x+2,y+5); doc.setFont("helvetica","normal");
     if(nota){ doc.setFontSize(7.3); doc.setTextColor(...(col||gris)); txt(doc.splitTextToSize(nota,cols[1].w-3)[0],cols[1].x+2,y+8.6); doc.setFontSize(9); doc.setTextColor(...fosc); }
@@ -1978,26 +1999,22 @@ async function pdfLlista(aid){
     if(ext){ txt(ex.au?"Sí":"",cols[k].x+2,y+5); txt(ex.ta?"Sí":"",cols[k+1].x+2,y+5); k+=2; }
     doc.setDrawColor(...gris); doc.setLineWidth(0.25); for(;k<cols.length;k++){ const c=cols[k]; doc.rect(c.x+c.w/2-2.2,y+1.8,4.4,4.4); }
     doc.setDrawColor(...linia); doc.setLineWidth(0.2); doc.line(M,y+rh,W-M,y+rh); y+=rh; };
+  doc.setFont("helvetica","normal"); doc.setFontSize(8); doc.setTextColor(...gris); txt("Ordre alfabètic per cognoms. Fons taronja = DE PROVA (encara no es cobra). Fons vermell = LLISTA D'ESPERA (sense plaça).",M,y-2); y+=4;
   capT("Persones inscrites ("+a.inscrits.length+")", ses.length?"Caselles: assistència de les properes sessions":"");
   if(!a.inscrits.length){ doc.setFont("helvetica","italic"); doc.setFontSize(9); doc.setTextColor(...gris); txt("Encara no hi ha ningú inscrit.",M+2,y+5); y+=9; }
-  a.inscrits.forEach((sid,i)=>{ salt("Persones inscrites"); const p=a.prova&&a.prova[sid];
+  perNom(a.inscrits).forEach((sid,i)=>{ salt("Persones inscrites"); const p=a.prova&&a.prova[sid];
     const parts=[]; if(p){ const i=infoProva(a,sid); parts.push("DE PROVA · sessions "+i.s.slice(0,SESSIONS_PROVA).map(fdata).join(" i ")+(i.baixa?" · baixa automàtica el "+fdata(i.baixa)+" si no es confirma":"")); }
     if(ext&&exA(a,sid).ct) parts.push("Contacte: "+exA(a,sid).ct);
-    fila(i,sid,parts.join(" · "),p?taronja:null); });
+    fila(i,sid,parts.join(" · "),p?taronja:null,p?[255,240,204]:null); });
   // espais per afegir a mà
   for(let j=0;j<3;j++){ salt("Persones inscrites"); doc.setDrawColor(...linia); doc.line(M,y+7.5,W-M,y+7.5); doc.setFontSize(7.5); doc.setTextColor(...gris); if(j===0) txt("Altes noves (a mà):",cols[1].x+2,y+5); doc.setDrawColor(...gris); doc.setLineWidth(0.25); cols.forEach((c,k)=>{ if(c.box) doc.rect(c.x+c.w/2-2.2,y+1.8,4.4,4.4); }); y+=7.5; }
   y+=8;
-  // llista d'espera
+  // llista d'espera: marcada en vermell, en ordre alfabètic, amb caselles (per si venen)
   if(y>250){ doc.addPage(); cap(); y=36; }
-  doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.setTextColor(...fosc); txt("Llista d'espera ("+a.espera.length+")",M,y); y+=3;
-  if(!a.espera.length){ doc.setFont("helvetica","italic"); doc.setFontSize(9); doc.setTextColor(...gris); txt("Ningú en espera.",M+2,y+5); y+=10; }
-  else { const ec=[{t:"Posició",x:M,w:15},{t:"Nom i cognoms",x:M+15,w:tel?105:130},{t:"Núm. pers.",x:M+(tel?120:145),w:22}].concat(tel?[{t:"Telèfon",x:M+142,w:40}]:[]);
-    doc.setFillColor(...fosc); doc.rect(M,y,W-2*M,7,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(7.8); doc.setTextColor(255,255,255); ec.forEach(c=>txt(c.t,c.x+2,y+4.7)); y+=7;
-    a.espera.forEach((sid,i)=>{ if(y>272){ doc.addPage(); cap(); y=36; } const s=soci(sid)||{nom:"?",cognoms:""};
-      if(i%2){ doc.setFillColor(250,248,255); doc.rect(M,y,W-2*M,7.5,"F"); }
-      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...fosc); txt(i+1,ec[0].x+2,y+5); doc.setFont("helvetica","bold"); txt(doc.splitTextToSize(nomComplet(s)+(deProva(a,sid)?" (de prova)":""),ec[1].w-3)[0],ec[1].x+2,y+5); doc.setFont("helvetica","normal");
-      txt(s.num||"",ec[2].x+2,y+5); if(tel) txt(s.tel||"—",ec[3].x+2,y+5);
-      doc.setDrawColor(...linia); doc.setLineWidth(0.2); doc.line(M,y+7.5,W-M,y+7.5); y+=7.5; });
+  if(!a.espera.length){ doc.setFont("helvetica","bold"); doc.setFontSize(12); doc.setTextColor(...fosc); txt("Llista d'espera (0)",M,y); y+=3; doc.setFont("helvetica","italic"); doc.setFontSize(9); doc.setTextColor(...gris); txt("Ningú en espera.",M+2,y+5); y+=10; }
+  else { capT("LLISTA D'ESPERA ("+a.espera.length+") · sense plaça", "Nº = ordre d'arribada a la llista");
+    perNom(a.espera).forEach((sid,i)=>{ salt("LLISTA D'ESPERA"); const ed=esperaDes(a,sid);
+      fila(i,sid,"LLISTA D'ESPERA · nº "+(a.espera.indexOf(sid)+1)+(ed?" · des del "+fdata(ed):"")+(deProva(a,sid)?" · DE PROVA":""),[194,54,28],[255,227,217]); });
     y+=4; doc.setFont("helvetica","normal"); doc.setFontSize(8); doc.setTextColor(...gris); txt("Quan quedi una plaça, la coordinació o la professional decideix qui entra.",M,y+2); y+=6; }
   // observacions
   if(y>255){ doc.addPage(); cap(); y=36; }
@@ -2009,6 +2026,93 @@ async function pdfLlista(aid){
     txt("Pàgina "+i+" de "+np,W-M,288,{align:"right"}); }
   logCanvi("Llista d'activitat impresa",a.nom+" · "+casal(a.casal).curt); save();
   await desaPDF(doc,"Llista "+a.nom.replace(/[^\w\sÀ-ÿ·-]/g,"").trim()+" "+isoAvui()+".pdf");
+}
+/* ---------- Ordre de domiciliació de càrrec directe SEPA (mandat) ----------
+   Es pot fer per a una persona (amb les seves dades) o en blanc. Les dades bancàries només les omple la Coordinació/Supervisió. */
+const sepaCfg = () => Object.assign({nom:"Fundació Ave Maria",nif:"",ics:"",adreca:"",pob:""}, (D.config&&D.config.sepa)||{});
+const refMandat = s => s&&s.num ? "AMF-"+s.num : "";
+function proposaSepa(sid,a){
+  const s=soci(sid); if(!s||!(Number(a.preu)>0)) return;
+  const dom=s.aut&&s.aut.domiciliacio, mand=s.priv&&s.priv.mandat;
+  if(dom&&mand) return;
+  overlay(hdr("Domiciliació del pagament",nomComplet(s))+'<p style="margin:0">«'+esc(a.nom)+'» és de pagament ('+eur(a.preu)+(esPunt(a)?'':' al mes')+'). '+(dom?'Té la domiciliació marcada però no consta la data del mandat signat.':'No consta que tingui la domiciliació signada.')+'</p><p style="margin:0">Imprimeix el full, fes-lo signar i guarda\'l.</p>'+
+  '<div class="m-f"><button class="btn ghost" data-close>Ara no</button><button class="btn primary" id="psOk">'+ICON.print+'Full de domiciliació (SEPA)</button></div>');
+  $("#psOk").onclick=()=>fullSepa(sid);
+}
+function fullSepa(sid){
+  const s=sid?soci(sid):null, c=sepaCfg(), co=esCoord(), pv=(s&&s.priv)||{};
+  const acts=s?activitatsDe(sid).filter(a=>Number(a.preu)>0&&!deProva(a,sid)):[];
+  overlay(hdr("Full de domiciliació (SEPA)", s?nomComplet(s):"Full en blanc")+
+  '<p style="margin:0">Ordre de domiciliació de càrrec directe SEPA (mandat) perquè la persona autoritzi el cobrament per banc de les activitats i els àpats. '+(s?'':'El full surt en blanc per omplir-lo a mà.')+'</p>'+
+  (s?'<div class="note" style="margin:0">'+(co?'Sortiran omplertes les dades que consten a la fitxa'+(pv.iban?' (també el compte)':', sense compte bancari: s\'ha d\'escriure a mà')+'.':'Sortiran el nom i el número de la persona. Les dades bancàries s\'han d\'escriure a mà.')+(acts.length?' Activitats de pagament: '+acts.map(a=>esc(a.nom)).join(", ")+'.':'')+(pv.mandat?' <b>Mandat signat el '+fdLlarga(pv.mandat)+'.</b>':'')+'</div>':'')+
+  (!c.ics?'<div class="alert" style="margin:0">Falta l\'identificador de creditor SEPA de la Fundació. '+(co?'Posa\'l a «Dades del creditor».':'Demana a la Coordinació que el posi.')+' Mentrestant, el full surt amb la casella en blanc.</div>':'')+
+  (co?'<details class="note" style="margin:0"'+(!c.ics?' open':'')+'><summary style="cursor:pointer;font-weight:700">Dades del creditor (Fundació)</summary><form class="form" id="fsc" novalidate style="margin-top:8px">'+
+    '<div class="field full"><label for="sc_nom">Nom del creditor</label><input id="sc_nom" value="'+esc(c.nom)+'"></div>'+
+    '<div class="field"><label for="sc_nif">NIF</label><input id="sc_nif" value="'+esc(c.nif)+'"></div>'+
+    '<div class="field"><label for="sc_ics">Identificador de creditor SEPA</label><input id="sc_ics" value="'+esc(c.ics)+'" placeholder="ES00ZZZG00000000"></div>'+
+    '<div class="field full"><label for="sc_adr">Adreça</label><input id="sc_adr" value="'+esc(c.adreca)+'"></div>'+
+    '<div class="field full"><label for="sc_pob">Codi postal, població i província</label><input id="sc_pob" value="'+esc(c.pob)+'"></div>'+
+    '<div class="m-f full"><button class="btn sm" type="submit">Desar les dades del creditor</button></div></form><p style="margin:6px 0 0">L\'identificador de creditor el dona el banc de la Fundació (format ES + 2 dígits + ZZZ + NIF).</p></details>':'')+
+  '<div class="alert" id="sperr" hidden></div><div class="m-f">'+(s&&co&&!pv.mandat?'<button class="btn" id="spSig" style="margin-right:auto">Ja l\'ha signat: anotar-ho avui</button>':'')+'<button class="btn ghost" data-close>Tancar</button>'+(s?'<button class="btn" id="spBlanc">Full en blanc</button>':'')+'<button class="btn primary" id="spPdf">'+ICON.print+'Descarregar el full (PDF)</button></div>');
+  const fc=$("#fsc"); if(fc) fc.onsubmit=e=>{ e.preventDefault(); const v=k=>$("#sc_"+k).value.trim(); const ics=v("ics").toUpperCase().replace(/\s/g,"");
+    if(ics&&!/^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Z0-9]{1,28}$/.test(ics)){ const x=$("#sperr"); x.textContent="L'identificador de creditor no té el format correcte (ES + 2 dígits + 3 caràcters + NIF)."; x.hidden=false; return; }
+    D.config.sepa={nom:v("nom")||"Fundació Ave Maria",nif:v("nif").toUpperCase(),ics,adreca:v("adr"),pob:v("pob")}; logCanvi("Dades del creditor SEPA","Identificador "+(ics||"—")); save(); toast("Dades del creditor desades."); fullSepa(sid); };
+  const sg=$("#spSig"); if(sg) sg.onclick=()=>confirmar("Mandat SEPA signat",nomComplet(s)+" ha signat l'ordre de domiciliació avui? Es marcarà la domiciliació i la data del mandat.","Sí, l'ha signat",()=>{ s.priv=Object.assign({},s.priv||{},{mandat:isoAvui()}); s.aut=Object.assign({},s.aut||{},{domiciliacio:true}); logCanvi("Mandat SEPA signat",nomComplet(s)); save(); toast("Anotat: mandat signat avui."); render(); fitxaSoci(sid); });
+  const bl=$("#spBlanc"); if(bl) bl.onclick=async()=>{ bl.disabled=true; await pdfMandat(null); bl.disabled=false; };
+  $("#spPdf").onclick=async e=>{ const b=e.currentTarget; b.disabled=true; await pdfMandat(sid); b.disabled=false; };
+}
+async function pdfMandat(sid){
+  let JsPDF; try{ JsPDF=await carregaJsPDF(); }catch(e){ toast("No s'ha pogut preparar el PDF. Comprova la connexió."); return; }
+  const s=sid?soci(sid):null, c=sepaCfg(), co=esCoord(), pv=(s&&co&&s.priv)||{};
+  const doc=new JsPDF({unit:"mm",format:"a4"}), W=210, M=16, fosc=[43,27,92], gris=[90,80,130], linia=[200,192,225], lila=[108,75,216];
+  const txt=(t,x,y,o)=>doc.text(String(t==null?"":t),x,y,o||{});
+  const m1=await imgMida(LOGO_AM); try{ doc.addImage(LOGO_AM,"PNG",M,10,12*m1.w/m1.h,12); }catch(e){}
+  doc.setDrawColor(...lila); doc.setLineWidth(0.7); doc.line(M,26,W-M,26);
+  doc.setFont("helvetica","bold"); doc.setFontSize(14); doc.setTextColor(...fosc); txt("ORDRE DE DOMICILIACIÓ DE CÀRREC DIRECTE SEPA",W/2,34,{align:"center"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...gris); txt("Orden de domiciliación de adeudo directo SEPA · SEPA Direct Debit Mandate",W/2,39,{align:"center"});
+  let y=46;
+  const camp=(et,val,x,w,h)=>{ h=h||9; doc.setDrawColor(...linia); doc.setLineWidth(0.3); doc.rect(x,y,w,h); doc.setFont("helvetica","bold"); doc.setFontSize(6.8); doc.setTextColor(...gris); txt(et,x+1.5,y+3);
+    doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(...fosc); if(val) txt(doc.splitTextToSize(String(val),w-3)[0],x+1.5,y+7.4); };
+  const sec=t=>{ doc.setFillColor(...fosc); doc.rect(M,y,W-2*M,6,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(8.5); doc.setTextColor(255,255,255); txt(t,M+2,y+4.2); y+=7; };
+  const AW=W-2*M;
+  camp("Referència de l'ordre de domiciliació / Referencia de la orden",refMandat(s),M,AW/2-1); camp("Identificador del creditor / Identificador del acreedor",c.ics,M+AW/2+1,AW/2-1); y+=11;
+  sec("DADES DEL CREDITOR / DATOS DEL ACREEDOR");
+  camp("Nom del creditor / Nombre del acreedor",c.nom+(c.nif?" · NIF "+c.nif:""),M,AW); y+=10;
+  camp("Adreça / Dirección",c.adreca,M,AW*0.6-1); camp("Codi postal, població i província",c.pob,M+AW*0.6+1,AW*0.4-1); y+=10;
+  camp("País / País","Espanya",M,AW*0.3); y+=14;
+  doc.setFont("helvetica","normal"); doc.setFontSize(7.6); doc.setTextColor(...fosc);
+  const LEG_CA="Mitjançant la signatura d'aquesta ordre de domiciliació, el deutor autoritza (A) el creditor a enviar instruccions a l'entitat del deutor per carregar el seu compte i (B) l'entitat a efectuar els càrrecs al seu compte seguint les instruccions del creditor. Com a part dels seus drets, el deutor està legitimat al reemborsament per la seva entitat en els termes i condicions del contracte subscrit amb aquesta. La sol·licitud de reemborsament s'haurà d'efectuar dins de les vuit setmanes que segueixen a la data de càrrec en compte. Podeu obtenir informació addicional sobre els vostres drets a la vostra entitat financera.";
+  const LEG_ES="Mediante la firma de esta orden de domiciliación, el deudor autoriza (A) al acreedor a enviar instrucciones a la entidad del deudor para adeudar su cuenta y (B) a la entidad para efectuar los adeudos en su cuenta siguiendo las instrucciones del acreedor. Como parte de sus derechos, el deudor está legitimado al reembolso por su entidad en los términos y condiciones del contrato suscrito con la misma. La solicitud de reembolso deberá efectuarse dentro de las ocho semanas que siguen a la fecha de adeudo en cuenta. Puede obtener información adicional sobre sus derechos en su entidad financiera.";
+  const l1=doc.splitTextToSize(LEG_CA,AW); l1.forEach((l,i)=>txt(l,M,y+i*3.4)); y+=l1.length*3.4+1.5;
+  doc.setTextColor(...gris); const l2=doc.splitTextToSize(LEG_ES,AW); l2.forEach((l,i)=>txt(l,M,y+i*3.4)); y+=l2.length*3.4+4;
+  sec("DADES DEL DEUTOR (TITULAR DEL COMPTE) / DATOS DEL DEUDOR");
+  camp("Nom i cognoms del titular del compte / Nombre del deudor",s?(pv.titular||nomComplet(s)):"",M,AW*0.68-1); camp("DNI/NIE",pv.dni||"",M+AW*0.68+1,AW*0.32-1); y+=10;
+  const adr=s?(s.domicili||""):""; camp("Adreça / Dirección",adr,M,AW); y+=10;
+  camp("Codi postal i població / Código postal y población",s&&s.domicili?"":"",M,AW*0.7-1); camp("País / País","Espanya",M+AW*0.7+1,AW*0.3-1); y+=10;
+  // IBAN en caselles
+  doc.setFont("helvetica","bold"); doc.setFontSize(6.8); doc.setTextColor(...gris); txt("Número de compte - IBAN / Número de cuenta - IBAN",M,y+3); y+=4;
+  const ib=(pv.iban||"").toUpperCase().replace(/\s/g,""), bw=AW/24;
+  for(let k=0;k<24;k++){ doc.setDrawColor(...linia); doc.rect(M+k*bw,y,bw,8); if(k%4===0&&k){ doc.setDrawColor(...gris); doc.line(M+k*bw,y,M+k*bw,y+8); } if(ib[k]){ doc.setFont("courier","bold"); doc.setFontSize(11); doc.setTextColor(...fosc); txt(ib[k],M+k*bw+bw/2,y+5.8,{align:"center"}); } }
+  doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(...gris); txt("A Espanya l'IBAN té 24 caràcters i comença per ES / En España el IBAN consta de 24 posiciones comenzando siempre por ES",M,y+11.5); y+=15;
+  camp("Swift BIC (opcional)","",M,AW*0.4-1);
+  // tipus de pagament
+  doc.setDrawColor(...linia); doc.rect(M+AW*0.4+1,y,AW*0.6-1,9); doc.setFont("helvetica","bold"); doc.setFontSize(6.8); doc.setTextColor(...gris); txt("Tipus de pagament / Tipo de pago",M+AW*0.4+2.5,y+3);
+  doc.setDrawColor(...fosc); doc.rect(M+AW*0.4+3,y+4.6,3.2,3.2); doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(...fosc); txt("X",M+AW*0.4+3.6,y+7.3); doc.setFont("helvetica","normal"); doc.setFontSize(8.5); txt("Pagament recurrent / Pago recurrente",M+AW*0.4+8,y+7.4);
+  doc.rect(M+AW*0.4+62,y+4.6,3.2,3.2); txt("Pagament únic / Pago único",M+AW*0.4+67,y+7.4); y+=12;
+  // persona usuària i concepte
+  sec("PERSONA USUÀRIA I CONCEPTE / PERSONA USUARIA Y CONCEPTO");
+  camp("Persona usuària (si no és la titular del compte)",s?nomComplet(s)+" · núm. "+s.num:"",M,AW*0.6-1); camp("Casal",s?casal(s.casal).nom:"",M+AW*0.6+1,AW*0.4-1); y+=10;
+  const acts=s?activitatsDe(sid).filter(a=>Number(a.preu)>0&&!deProva(a,sid)).map(a=>a.nom):[];
+  camp("Concepte / Concepto","Activitats complementàries i serveis del casal"+(acts.length?": "+acts.join(", "):""),M,AW,12); y+=14;
+  camp("Lloc i data de la signatura / Lugar y fecha de firma",s?"Sant Pere de Ribes, ____ de ______________ de 20___":"",M,AW*0.5-1,22);
+  camp("Signatura del deutor / Firma del deudor","",M+AW*0.5+1,AW*0.5-1,22); y+=26;
+  doc.setFont("helvetica","normal"); doc.setFontSize(7.2); doc.setTextColor(...gris);
+  const peu=["Tots els camps s'han d'emplenar obligatòriament. Un cop signada, aquesta ordre de domiciliació s'ha de lliurar al creditor per a la seva custòdia. / Todos los campos han de ser cumplimentados obligatoriamente. Una vez firmada, esta orden de domiciliación debe ser enviada al acreedor para su custodia.",
+    "Les dades personals i bancàries es tracten només per gestionar el cobrament dels serveis del casal i es conserven mentre la persona en sigui usuària i durant els terminis legals. Podeu exercir els vostres drets al casal."];
+  peu.forEach(p=>{ const l=doc.splitTextToSize(p,AW); l.forEach((x,i)=>txt(x,M,y+i*3.2)); y+=l.length*3.2+1.5; });
+  doc.setDrawColor(...linia); doc.line(M,285,W-M,285); txt((s?"Conté dades personals: guardeu-la en lloc segur. · ":"")+"Generat el "+fdLlarga(isoAvui()),M,289);
+  if(s) logCanvi("Full SEPA generat",nomComplet(s)); save();
+  await desaPDF(doc,(s?"Mandat SEPA "+refMandat(s)+" "+nomComplet(s):"Mandat SEPA en blanc")+".pdf");
 }
 /* Noms de fitxer sense accents: alguns navegadors ignoren el nom si porta caràcters no ASCII i baixen «download». */
 const nomFitxer = n => String(n).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/·/g,"-").replace(/[^\w .()-]/g,"").replace(/\s+/g," ").trim();
@@ -2159,7 +2263,7 @@ function tancarDiaModal(){
     logCanvi("Tancament del dia d'àpats",fdata(d)+" · "+serv.length+" inscrites · "+ext.length+" no inscrites"); save(); closeOverlay(); toast("Dia tancat. Queda a l'informe del mes."); render(); };
 }
 VIEWS.apats = () => {
-  const A=apCfg(), d=apDia(), m=A.menus[d], rs=resDia(A,d), mes=isoAvui().slice(0,7);
+  const A=apCfg(), d=apDia(), m=A.menus[d], rs=resDia(A,d).slice().sort((p,q)=>(p.soci?claveNom(soci(p.soci)):String(p.nom||"")).localeCompare(q.soci?claveNom(soci(q.soci)):String(q.nom||""),"ca",{sensitivity:"base"})), mes=isoAvui().slice(0,7);
   const baixes=[...new Set(A.reserves.filter(r=>r.soci&&soci(r.soci)).map(r=>r.soci))].map(x=>({x,fi:fiServei(x)})).filter(o=>o.fi&&o.fi<isoAvui()&&o.fi>=addDays(isoAvui(),-62)).sort((a,b)=>b.fi.localeCompare(a.fi));
   const properes=[...new Set(A.reserves.filter(r=>r.soci&&soci(r.soci)&&r.fins&&r.fins>=isoAvui()).map(r=>r.soci))].map(x=>({x,fi:fiServei(x)})).filter(o=>o.fi);
   const ext=rs.filter(r=>!r.soci), pag=ext.filter(r=>r.pagat), rec=pag.reduce((t,r)=>t+apPreu(r),0), vin=rs.filter(r=>r.vingut).length;
@@ -2865,7 +2969,7 @@ VIEWS.facturacio = () => {
   return '<div class="head"><div><h1>Facturació</h1><p>Cobrament mensual a les persones usuàries: activitats, àpats i altres càrrecs. En tancar el mes es genera el fitxer per a comptabilitat.</p></div>'+
     '<div style="display:flex;gap:8px;flex-wrap:wrap">'+(tanc
       ? '<button class="btn primary" id="fXlsx">'+ICON.ext+'Baixar Excel</button><button class="btn" id="fCsv">Baixar CSV de la remesa</button><button class="btn ghost" id="fReobre">Reobrir</button>'
-      : '<button class="btn" id="fCarNou">'+ICON.plus+'Altre càrrec</button><button class="btn primary" id="fTanc"'+(R0.length?'':' disabled')+'>Tancar el mes i generar el fitxer</button>')+'</div></div>'+
+      : '<button class="btn" id="fSepa">'+ICON.print+'Full SEPA en blanc</button><button class="btn" id="fCarNou">'+ICON.plus+'Altre càrrec</button><button class="btn primary" id="fTanc"'+(R0.length?'':' disabled')+'>Tancar el mes i generar el fitxer</button>')+'</div></div>'+
     '<div class="filters" role="group" aria-label="Mes">'+ms.slice(-8).map(x=>'<button data-fmes="'+x+'" aria-pressed="'+(x===m)+'">'+nomMes(x).replace(/^./,c=>c.toUpperCase())+((facMes(x)&&facMes(x).estat==="tancada")?' ✓':'')+'</button>').join("")+'</div>'+
     '<div class="pet-band"><div><b>'+(tanc?'Tancat':'Obert (esborrany)')+'</b> · <span>'+(tanc?'el '+fdLlarga(f.tancada.data.slice(0,10))+' per '+esc(f.tancada.per)+' · càrrec previst el '+fdLlarga(f.tancada.dataCarrec):'Les xifres s\'actualitzen soles amb les inscripcions, els àpats i els preus. Revisa-les abans de tancar.')+'</span></div>'+
       (S.casal!=="tots"?'<span class="chip warn">Només '+esc(casal(S.casal).nom)+'. El tancament inclou els dos casals.</span>':'')+'</div>'+
@@ -2879,7 +2983,7 @@ VIEWS.facturacio = () => {
     '<p class="note" style="margin:0">Són rebuts de cobrament, no factures fiscals. Les activitats setmanals es cobren pel preu mensual; les puntuals, el mes que es fan; els àpats, per avançat amb la regularització de les absències sense justificar del mes anterior. El fitxer conté NIF i compte bancari: desa\'l a la carpeta de comptabilitat i no l\'enviïs per correu sense protegir.</p>';
 };
 BIND.facturacio = () => {
-  const m=S.fMes;
+  const m=S.fMes; const fsp=$("#fSepa"); if(fsp) fsp.onclick=()=>fullSepa(null);
   document.querySelectorAll("[data-fmes]").forEach(b=>b.onclick=()=>{ S.fMes=b.dataset.fmes; render(); });
   const lin=k=>liniesMes(m).find(l=>l.k===k);
   document.querySelectorAll("[data-fexcl]").forEach(b=>b.onclick=()=>{ const l=lin(b.dataset.fexcl); if(!l) return; confirmMotiu("No cobrar aquesta línia","«"+l.concepte+"» de "+nomComplet(soci(l.soci))+" ("+eur(l.import)+") no es cobrarà a "+nomMes(m)+".","Treure",mo=>{ const f=facObre(m); f.excl[l.k]={motiu:mo,per:quiSoc(),data:araIso()}; logCanvi("Facturació: línia treta",nomMes(m)+" · "+nomComplet(soci(l.soci))+" · "+l.concepte,mo); save(); render(); }); });
