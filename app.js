@@ -425,7 +425,7 @@ const ROLK=["supervisio","direccio","dinamitzador","informador","neteja","taller
 const PERMS=[
   {g:"Persones",m:"persones",n:"Fitxa de la persona usuària",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"CE",soci:"C",ajuntament:""},nota:"Informador/a: alta bàsica i consulta de contacte. Persona usuària: només la seva fitxa. Dinamitzador/a fa baixes, no esborra."},
   {g:"Persones",m:"arribades",n:"Marcar l'arribada al casal",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"CEM",soci:"",ajuntament:""},nota:"Des de la pantalla d'inici. Si la persona té activitat avui, queda present a la llista."},
-  {g:"Persones",m:"absencies",n:"Alertes de persones que fa dies que no vénen",p:{direccio:"C",dinamitzador:"C",informador:"C",soci:"",ajuntament:""},nota:"A la pantalla d'inici, amb el telèfon per trucar-les. Taronja: més de 7 dies. Vermell: més de 15 dies."},
+  {g:"Persones",m:"absencies",n:"Alertes de persones que fa dies que no vénen",p:{direccio:"C",dinamitzador:"C",informador:"C",soci:"",ajuntament:""},nota:"A la pantalla d'inici, amb el telèfon per trucar-les. Taronja: més de 7 dies. Vermell: més de 15 dies. Passats 30 dies ja no hi surten: es veuen a la fitxa i a Informes."},
   {g:"Persones",m:"seguiment",n:"Acollida, seguiments i derivacions",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"",soci:"",ajuntament:""},nota:"Dades sensibles: només l'equip tècnic."},
   {g:"Activitats",m:"activitats",n:"Programació d'activitats",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"C",soci:"C",ajuntament:""}},
   {g:"Activitats",m:"inscripcions",n:"Inscripcions i llista d'espera",p:{direccio:"CEMB",dinamitzador:"CEM",informador:"CEM",soci:"CEM",ajuntament:""},nota:"Persona usuària: s'apunta i es desapunta ella mateixa."},
@@ -977,26 +977,28 @@ function ckResults(q){
   return (title?'<div class="ck-tt">'+title+'</div>':'')+list.map(ckCard).join("");
 }
 const fTel = t => String(t||"").replace(/\D/g,"").replace(/^(\d{3})(\d{2})(\d{2})(\d{2})$/,"$1 $2 $3 $4");
-function absencies(){
-  const AV=isoAvui(), P=participacio();
-  return D.socis.filter(inCasal).filter(s=>!s.baixa).map(s=>{ const last=P[s.id]&&P[s.id].last; const ref=last||(s.alta>INICI_CONTRACTE?s.alta:INICI_CONTRACTE); return {s,last,d:diesEntre(ref,AV)}; })
-    .filter(o=>o.d>7).sort((a,b)=>b.d-a.d||nomComplet(a.s).localeCompare(nomComplet(b.s)));
-}
+const ABS_AVIS=30; // passats 30 dies, la persona ja no surt a l'avís de l'inici (sí a la fitxa i a Informes)
+function absInfo(s){ const P=participacio(), last=P[s.id]&&P[s.id].last; const ref=last||(s.alta>INICI_CONTRACTE?s.alta:INICI_CONTRACTE); return {s,last,d:diesEntre(ref,isoAvui())}; }
+function absTotes(min){ return D.socis.filter(inCasal).filter(s=>!s.baixa).map(absInfo).filter(o=>o.d>min).sort((a,b)=>b.d-a.d||cmpNom(a.s,b.s)); }
+function absencies(){ return absTotes(7).filter(o=>o.d<=ABS_AVIS); }
+function absMesHTML(){ const n=absTotes(ABS_AVIS).length; if(!n) return '';
+  return '<p class="abs-sub" style="margin:8px 0 0">'+n+(n===1?' persona fa':' persones fa')+' més de '+ABS_AVIS+' dies que no vénen: ja no surten aquí. '+(can("informes","C")?'<button class="btn sm ghost" id="absInf">Veure-les a Informes</button>':'Les trobaràs a la seva fitxa.')+'</p>'; }
 function absenciesHTML(){
   const l=absencies(), r=l.filter(o=>o.d>15).length, t=l.length-r, segE=can("seguiment","E");
-  if(!l.length) return '<section class="panel absp" id="absencies"><div class="panel-h"><h2>Fa dies que no vénen</h2><span class="chip good">Tothom ha vingut els darrers 7 dies</span></div></section>';
+  if(!l.length) return '<section class="panel absp" id="absencies"><div class="panel-h"><h2>Fa dies que no vénen</h2><span class="chip good">'+(absTotes(ABS_AVIS).length?'Ningú entre 8 i '+ABS_AVIS+' dies sense venir':'Tothom ha vingut els darrers 7 dies')+'</span></div>'+absMesHTML()+'</section>';
   const vis=S.absAll?l:l.slice(0,3);
   return '<section class="panel absp" id="absencies"><div class="panel-h"><div><h2>Fa dies que no vénen</h2><p class="abs-sub">Truca-les per saber com estan.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">'+(r?'<span class="chip crit">'+r+' fa més de 15 dies</span>':'')+(t?'<span class="chip warn">'+t+' fa més de 7 dies</span>':'')+'</div></div>'+
   '<div class="abs-list">'+vis.map(o=>{ const s=o.s, red=o.d>15;
     return '<div class="abs-r '+(red?'crit':'warn')+'"><span class="abs-d"><b class="num">'+o.d+'</b>dies</span><div class="t"><button class="abs-n" data-fp="'+s.id+'">'+esc(nomComplet(s))+'</button><span>'+(o.last?'Darrera vegada: '+fdata(o.last):'No ha vingut des de '+(s.alta>INICI_CONTRACTE?'l\'alta, el '+fdata(s.alta):'l\'inici del contracte'))+(S.casal==="tots"?' · '+esc(casal(s.casal).curt):'')+(s.contacte?' · Referència: '+esc(s.contacte):'')+'</span></div>'+
     '<a class="abs-tel" href="tel:+34'+esc(String(s.tel).replace(/\D/g,""))+'" aria-label="Trucar a '+esc(s.nom)+'">'+ICON.phone+'<span class="num">'+esc(fTel(s.tel))+'</span></a>'+
     (segE?'<button class="btn sm ghost" data-abss="'+s.id+'">Anotar trucada</button>':'')+'</div>'; }).join("")+'</div>'+
-  (l.length>3?'<button class="btn sm" id="absMes" style="align-self:center">'+(S.absAll?'Mostrar-ne només 3':'Veure-les totes ('+l.length+')')+'</button>':'')+'</section>';
+  (l.length>3?'<button class="btn sm" id="absMes" style="align-self:center">'+(S.absAll?'Mostrar-ne només 3':'Veure-les totes ('+l.length+')')+'</button>':'')+absMesHTML()+'</section>';
 }
 function bindAbsencies(){
   document.querySelectorAll("#absencies [data-fp]").forEach(b=>b.onclick=()=>fitxaSoci(b.dataset.fp));
   document.querySelectorAll("#absencies [data-abss]").forEach(b=>b.onclick=()=>formSeguiment(b.dataset.abss));
   const m=$("#absMes"); if(m) m.onclick=()=>{ S.absAll=!S.absAll; render(); };
+  const ai=$("#absInf"); if(ai) ai.onclick=()=>{ S.nvMin=ABS_AVIS; S.view="informes"; render(); setTimeout(()=>{ const p=document.getElementById("nvPanel"); if(p) p.scrollIntoView({behavior:"smooth",block:"start"}); },60); };
 }
 function checkinHTML(){
   const ar=arribadesAvui();
@@ -1098,7 +1100,7 @@ function fitxaSoci(id){
   (s.baixa?'<div class="note">Baixa des del '+fdata(s.baixa.data)+'. Motiu: '+esc(s.baixa.motiu)+'</div>':'')+
   (al.length?'<div class="sens" style="display:flex;flex-direction:column;gap:6px">'+al.map(a=>'<div class="alert" style="background:var(--'+(a.c==="crit"?"crit":"warn")+'-soft);color:var(--'+(a.c==="crit"?"crit":"warn")+')">'+esc(a.t)+'</div>').join("")+'</div>':'')+
   '<div class="sens" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="fsSeg">Registrar seguiment</button>'+(dv?'<span class="chip warn">Derivada a '+esc(dv.a)+' · '+esc(dv.estat)+'</span>':'<button class="btn sm" id="fsDer">Derivar</button>')+(!ac.completada?'<button class="btn sm primary" id="fsAco">Acollida</button>':'')+'</div>'+
-  '<div class="sens"><div class="section-t">Participació</div><dl class="dl" style="margin-top:8px"><dt>Darrera assistència</dt><dd>'+(pp&&pp.last?fdata(pp.last)+' ('+diesEntre(pp.last,isoAvui())+' dies)':'Cap registrada')+'</dd><dt>Assistències 30 dies</dt><dd class="num">'+(pp?pp.n30:0)+'</dd><dt>Membre de l\'entitat</dt><dd>'+(s.entitat?'Sí':'No')+'</dd><dt>Viu sol/a</dt><dd>'+(s.viuSol?'Sí':'No')+'</dd></dl></div>'+
+  '<div class="sens"><div class="section-t">Participació</div><dl class="dl" style="margin-top:8px"><dt>Darrera assistència</dt><dd>'+nvFitxa(s)+'</dd><dt>Assistències 30 dies</dt><dd class="num">'+(pp?pp.n30:0)+'</dd><dt>Membre de l\'entitat</dt><dd>'+(s.entitat?'Sí':'No')+'</dd><dt>Viu sol/a</dt><dd>'+(s.viuSol?'Sí':'No')+'</dd></dl></div>'+
   (!ac.completada?'<div class="sens"><div class="section-t">Acollida</div>'+passosAcollida(s)+'</div>':'')+
   '<div class="sens"><div class="section-t">Seguiments ('+segs.length+')</div><div class="list">'+(segs.slice(0,4).map(g=>'<div class="row"><div class="t"><b>'+esc(g.tipus)+' · '+fdata(g.data)+'</b><span style="white-space:normal">'+esc(g.nota)+'</span></div></div>').join("")||'<div class="empty">Sense seguiments registrats.</div>')+'</div></div>'+
   '<div><div class="section-t">Contacte</div><dl class="dl" style="margin-top:8px"><dt>Telèfon</dt><dd class="num">'+esc(s.tel)+'</dd><dt>Domicili</dt><dd>'+(s.domicili?esc(s.domicili):'—')+'</dd><dt>Correu</dt><dd>'+(s.email?esc(s.email):'—')+'</dd><dt>Persona de referència</dt><dd>'+(s.contacte?esc(s.contacte):'—')+'</dd><dt>Derivat de</dt><dd>'+(s.derivat?esc(s.derivat):'—')+'</dd></dl></div>'+
@@ -2029,7 +2031,12 @@ async function pdfLlista(aid){
 }
 /* ---------- Ordre de domiciliació de càrrec directe SEPA (mandat) ----------
    Es pot fer per a una persona (amb les seves dades) o en blanc. Les dades bancàries només les omple la Coordinació/Supervisió. */
-const sepaCfg = () => Object.assign({nom:"Fundació Ave Maria",nif:"",ics:"",adreca:"",pob:""}, (D.config&&D.config.sepa)||{});
+/* SEPA_V41 · Dades del creditor (Jordi, 18/12/2026). L'identificador de creditor és el format estàndard (ES + dígits de control + ZZZ + NIF): cal confirmar-lo amb el banc. */
+const SEPA_DEF = {nom:"Fundació Ave Maria",nif:"G58511981",ics:"ES03ZZZG58511981",adreca:"C. Artur Carbonell, 11",pob:"08870 Sitges (Barcelona)"};
+const sepaCfg = () => { const c=Object.assign({},SEPA_DEF,(D.config&&D.config.sepa)||{}); Object.keys(SEPA_DEF).forEach(k=>{ if(!c[k]) c[k]=SEPA_DEF[k]; }); return c; };
+/* Codi postal i població a partir del domicili («C. Major, 3, 08812»). */
+function cpPob(dom){ const m=String(dom||"").match(/\b(0\d{4})\b/); const cp=m?m[1]:""; const adr=String(dom||"").replace(/,?\s*\b0\d{4}\b.*$/,"").replace(/,\s*Sant Pere de Ribes\s*$/i,"").trim();
+  const pob=/^0881[02]$/.test(cp)?(cp==="08812"?"Les Roquetes (Sant Pere de Ribes)":"Sant Pere de Ribes"):(/Sant Pere de Ribes/i.test(dom||"")?"Sant Pere de Ribes":""); return {adr,cp,pob}; }
 const refMandat = s => s&&s.num ? "AMF-"+s.num : "";
 function proposaSepa(sid,a){
   const s=soci(sid); if(!s||!(Number(a.preu)>0)) return;
@@ -2052,7 +2059,7 @@ function fullSepa(sid){
     '<div class="field"><label for="sc_ics">Identificador de creditor SEPA</label><input id="sc_ics" value="'+esc(c.ics)+'" placeholder="ES00ZZZG00000000"></div>'+
     '<div class="field full"><label for="sc_adr">Adreça</label><input id="sc_adr" value="'+esc(c.adreca)+'"></div>'+
     '<div class="field full"><label for="sc_pob">Codi postal, població i província</label><input id="sc_pob" value="'+esc(c.pob)+'"></div>'+
-    '<div class="m-f full"><button class="btn sm" type="submit">Desar les dades del creditor</button></div></form><p style="margin:6px 0 0">L\'identificador de creditor el dona el banc de la Fundació (format ES + 2 dígits + ZZZ + NIF).</p></details>':'')+
+    '<div class="m-f full"><button class="btn sm" type="submit">Desar les dades del creditor</button></div></form><p style="margin:6px 0 0">L\'identificador de creditor segueix el format estàndard (ES + 2 dígits de control + ZZZ + NIF). Confirmeu-lo amb el banc: si us n\'han donat un altre, poseu-lo aquí.</p></details>':'')+
   '<div class="alert" id="sperr" hidden></div><div class="m-f">'+(s&&co&&!pv.mandat?'<button class="btn" id="spSig" style="margin-right:auto">Ja l\'ha signat: anotar-ho avui</button>':'')+'<button class="btn ghost" data-close>Tancar</button>'+(s?'<button class="btn" id="spBlanc">Full en blanc</button>':'')+'<button class="btn primary" id="spPdf">'+ICON.print+'Descarregar el full (PDF)</button></div>');
   const fc=$("#fsc"); if(fc) fc.onsubmit=e=>{ e.preventDefault(); const v=k=>$("#sc_"+k).value.trim(); const ics=v("ics").toUpperCase().replace(/\s/g,"");
     if(ics&&!/^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Z0-9]{1,28}$/.test(ics)){ const x=$("#sperr"); x.textContent="L'identificador de creditor no té el format correcte (ES + 2 dígits + 3 caràcters + NIF)."; x.hidden=false; return; }
@@ -2064,53 +2071,82 @@ function fullSepa(sid){
 async function pdfMandat(sid){
   let JsPDF; try{ JsPDF=await carregaJsPDF(); }catch(e){ toast("No s'ha pogut preparar el PDF. Comprova la connexió."); return; }
   const s=sid?soci(sid):null, c=sepaCfg(), co=esCoord(), pv=(s&&co&&s.priv)||{};
-  const doc=new JsPDF({unit:"mm",format:"a4"}), W=210, M=16, fosc=[43,27,92], gris=[90,80,130], linia=[200,192,225], lila=[108,75,216];
+  const doc=new JsPDF({unit:"mm",format:"a4"}), W=210, M=15, AW=W-2*M, fosc=[43,27,92], gris=[95,85,135], linia=[190,182,220], lila=[108,75,216], fons=[246,243,255];
   const txt=(t,x,y,o)=>doc.text(String(t==null?"":t),x,y,o||{});
-  const m1=await imgMida(LOGO_AM); try{ doc.addImage(LOGO_AM,"PNG",M,10,12*m1.w/m1.h,12); }catch(e){}
-  doc.setDrawColor(...lila); doc.setLineWidth(0.7); doc.line(M,26,W-M,26);
-  doc.setFont("helvetica","bold"); doc.setFontSize(14); doc.setTextColor(...fosc); txt("ORDRE DE DOMICILIACIÓ DE CÀRREC DIRECTE SEPA",W/2,34,{align:"center"});
-  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...gris); txt("Orden de domiciliación de adeudo directo SEPA · SEPA Direct Debit Mandate",W/2,39,{align:"center"});
-  let y=46;
-  const camp=(et,val,x,w,h)=>{ h=h||9; doc.setDrawColor(...linia); doc.setLineWidth(0.3); doc.rect(x,y,w,h); doc.setFont("helvetica","bold"); doc.setFontSize(6.8); doc.setTextColor(...gris); txt(et,x+1.5,y+3);
-    doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(...fosc); if(val) txt(doc.splitTextToSize(String(val),w-3)[0],x+1.5,y+7.4); };
-  const sec=t=>{ doc.setFillColor(...fosc); doc.rect(M,y,W-2*M,6,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(8.5); doc.setTextColor(255,255,255); txt(t,M+2,y+4.2); y+=7; };
-  const AW=W-2*M;
-  camp("Referència de l'ordre de domiciliació / Referencia de la orden",refMandat(s),M,AW/2-1); camp("Identificador del creditor / Identificador del acreedor",c.ics,M+AW/2+1,AW/2-1); y+=11;
-  sec("DADES DEL CREDITOR / DATOS DEL ACREEDOR");
-  camp("Nom del creditor / Nombre del acreedor",c.nom+(c.nif?" · NIF "+c.nif:""),M,AW); y+=10;
-  camp("Adreça / Dirección",c.adreca,M,AW*0.6-1); camp("Codi postal, població i província",c.pob,M+AW*0.6+1,AW*0.4-1); y+=10;
-  camp("País / País","Espanya",M,AW*0.3); y+=14;
-  doc.setFont("helvetica","normal"); doc.setFontSize(7.6); doc.setTextColor(...fosc);
-  const LEG_CA="Mitjançant la signatura d'aquesta ordre de domiciliació, el deutor autoritza (A) el creditor a enviar instruccions a l'entitat del deutor per carregar el seu compte i (B) l'entitat a efectuar els càrrecs al seu compte seguint les instruccions del creditor. Com a part dels seus drets, el deutor està legitimat al reemborsament per la seva entitat en els termes i condicions del contracte subscrit amb aquesta. La sol·licitud de reemborsament s'haurà d'efectuar dins de les vuit setmanes que segueixen a la data de càrrec en compte. Podeu obtenir informació addicional sobre els vostres drets a la vostra entitat financera.";
-  const LEG_ES="Mediante la firma de esta orden de domiciliación, el deudor autoriza (A) al acreedor a enviar instrucciones a la entidad del deudor para adeudar su cuenta y (B) a la entidad para efectuar los adeudos en su cuenta siguiendo las instrucciones del acreedor. Como parte de sus derechos, el deudor está legitimado al reembolso por su entidad en los términos y condiciones del contrato suscrito con la misma. La solicitud de reembolso deberá efectuarse dentro de las ocho semanas que siguen a la fecha de adeudo en cuenta. Puede obtener información adicional sobre sus derechos en su entidad financiera.";
-  const l1=doc.splitTextToSize(LEG_CA,AW); l1.forEach((l,i)=>txt(l,M,y+i*3.4)); y+=l1.length*3.4+1.5;
-  doc.setTextColor(...gris); const l2=doc.splitTextToSize(LEG_ES,AW); l2.forEach((l,i)=>txt(l,M,y+i*3.4)); y+=l2.length*3.4+4;
-  sec("DADES DEL DEUTOR (TITULAR DEL COMPTE) / DATOS DEL DEUDOR");
-  camp("Nom i cognoms del titular del compte / Nombre del deudor",s?(pv.titular||nomComplet(s)):"",M,AW*0.68-1); camp("DNI/NIE",pv.dni||"",M+AW*0.68+1,AW*0.32-1); y+=10;
-  const adr=s?(s.domicili||""):""; camp("Adreça / Dirección",adr,M,AW); y+=10;
-  camp("Codi postal i població / Código postal y población",s&&s.domicili?"":"",M,AW*0.7-1); camp("País / País","Espanya",M+AW*0.7+1,AW*0.3-1); y+=10;
-  // IBAN en caselles
-  doc.setFont("helvetica","bold"); doc.setFontSize(6.8); doc.setTextColor(...gris); txt("Número de compte - IBAN / Número de cuenta - IBAN",M,y+3); y+=4;
-  const ib=(pv.iban||"").toUpperCase().replace(/\s/g,""), bw=AW/24;
-  for(let k=0;k<24;k++){ doc.setDrawColor(...linia); doc.rect(M+k*bw,y,bw,8); if(k%4===0&&k){ doc.setDrawColor(...gris); doc.line(M+k*bw,y,M+k*bw,y+8); } if(ib[k]){ doc.setFont("courier","bold"); doc.setFontSize(11); doc.setTextColor(...fosc); txt(ib[k],M+k*bw+bw/2,y+5.8,{align:"center"}); } }
-  doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(...gris); txt("A Espanya l'IBAN té 24 caràcters i comença per ES / En España el IBAN consta de 24 posiciones comenzando siempre por ES",M,y+11.5); y+=15;
-  camp("Swift BIC (opcional)","",M,AW*0.4-1);
-  // tipus de pagament
-  doc.setDrawColor(...linia); doc.rect(M+AW*0.4+1,y,AW*0.6-1,9); doc.setFont("helvetica","bold"); doc.setFontSize(6.8); doc.setTextColor(...gris); txt("Tipus de pagament / Tipo de pago",M+AW*0.4+2.5,y+3);
-  doc.setDrawColor(...fosc); doc.rect(M+AW*0.4+3,y+4.6,3.2,3.2); doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(...fosc); txt("X",M+AW*0.4+3.6,y+7.3); doc.setFont("helvetica","normal"); doc.setFontSize(8.5); txt("Pagament recurrent / Pago recurrente",M+AW*0.4+8,y+7.4);
-  doc.rect(M+AW*0.4+62,y+4.6,3.2,3.2); txt("Pagament únic / Pago único",M+AW*0.4+67,y+7.4); y+=12;
-  // persona usuària i concepte
-  sec("PERSONA USUÀRIA I CONCEPTE / PERSONA USUARIA Y CONCEPTO");
-  camp("Persona usuària (si no és la titular del compte)",s?nomComplet(s)+" · núm. "+s.num:"",M,AW*0.6-1); camp("Casal",s?casal(s.casal).nom:"",M+AW*0.6+1,AW*0.4-1); y+=10;
-  const acts=s?activitatsDe(sid).filter(a=>Number(a.preu)>0&&!deProva(a,sid)).map(a=>a.nom):[];
-  camp("Concepte / Concepto","Activitats complementàries i serveis del casal"+(acts.length?": "+acts.join(", "):""),M,AW,12); y+=14;
-  camp("Lloc i data de la signatura / Lugar y fecha de firma",s?"Sant Pere de Ribes, ____ de ______________ de 20___":"",M,AW*0.5-1,22);
-  camp("Signatura del deutor / Firma del deudor","",M+AW*0.5+1,AW*0.5-1,22); y+=26;
-  doc.setFont("helvetica","normal"); doc.setFontSize(7.2); doc.setTextColor(...gris);
-  const peu=["Tots els camps s'han d'emplenar obligatòriament. Un cop signada, aquesta ordre de domiciliació s'ha de lliurar al creditor per a la seva custòdia. / Todos los campos han de ser cumplimentados obligatoriamente. Una vez firmada, esta orden de domiciliación debe ser enviada al acreedor para su custodia.",
-    "Les dades personals i bancàries es tracten només per gestionar el cobrament dels serveis del casal i es conserven mentre la persona en sigui usuària i durant els terminis legals. Podeu exercir els vostres drets al casal."];
-  peu.forEach(p=>{ const l=doc.splitTextToSize(p,AW); l.forEach((x,i)=>txt(x,M,y+i*3.2)); y+=l.length*3.2+1.5; });
-  doc.setDrawColor(...linia); doc.line(M,285,W-M,285); txt((s?"Conté dades personals: guardeu-la en lloc segur. · ":"")+"Generat el "+fdLlarga(isoAvui()),M,289);
+  const m1=await imgMida(LOGO_AM);
+  let y=0;
+  const capcal=(t1,t2)=>{ try{ doc.addImage(LOGO_AM,"PNG",M,9,13*m1.w/m1.h,13); }catch(e){}
+    doc.setFont("helvetica","normal"); doc.setFontSize(8); doc.setTextColor(...gris); txt(c.nom+" · NIF "+c.nif,W-M,13,{align:"right"}); txt(c.adreca+" · "+c.pob,W-M,17,{align:"right"});
+    doc.setDrawColor(...lila); doc.setLineWidth(0.8); doc.line(M,25,W-M,25);
+    doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.setTextColor(...fosc); txt(t1,W/2,33,{align:"center"});
+    doc.setFont("helvetica","normal"); doc.setFontSize(9.5); doc.setTextColor(...gris); txt(t2,W/2,38.5,{align:"center"}); y=44; };
+  const sec=t=>{ doc.setFillColor(...fosc); doc.roundedRect(M,y,AW,7,1.2,1.2,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(255,255,255); txt(t,M+3,y+4.9); y+=9; };
+  // camp: etiqueta petita a dalt, valor gran (o espai per escriure a mà)
+  const camp=(et,val,x,w,h)=>{ h=h||12; doc.setDrawColor(...linia); doc.setLineWidth(0.35); doc.setFillColor(255,255,255); doc.roundedRect(x,y,w,h,1,1,"FD");
+    doc.setFont("helvetica","bold"); doc.setFontSize(7.6); doc.setTextColor(...gris); txt(et,x+2,y+3.6);
+    if(val){ doc.setFont("helvetica","normal"); doc.setFontSize(11.5); doc.setTextColor(...fosc); txt(doc.splitTextToSize(String(val),w-4)[0],x+2,y+9.4); } };
+  const casella=(x,yy,on,t)=>{ doc.setDrawColor(...fosc); doc.setLineWidth(0.4); doc.rect(x,yy,4,4); if(on){ doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(...fosc); txt("X",x+0.8,yy+3.4); } doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(...fosc); txt(t,x+6,yy+3.4); };
+
+  // ===================== PÀGINA 1: ORDRE DE DOMICILIACIÓ =====================
+  capcal("ORDRE DE DOMICILIACIÓ DE CÀRREC DIRECTE SEPA","Orden de domiciliación de adeudo directo SEPA · Pagament recurrent");
+  camp("Referència de l'ordre (mandat)",refMandat(s)||"",M,AW*0.4-1); camp("Identificador del creditor",c.ics,M+AW*0.4+1,AW*0.6-1); y+=14;
+  sec("1. CREDITOR");
+  camp("Nom",c.nom,M,AW*0.62-1); camp("NIF",c.nif,M+AW*0.62+1,AW*0.38-1); y+=14;
+  camp("Adreça",c.adreca,M,AW*0.5-1); camp("Codi postal i població",c.pob,M+AW*0.5+1,AW*0.32-1); camp("País","Espanya",M+AW*0.82+2,AW*0.18-2); y+=16;
+  sec("2. DEUTOR: TITULAR DEL COMPTE");
+  const cp=cpPob(s?s.domicili:""), titular=s?(pv.titular||nomComplet(s)):"";
+  camp("Nom i cognoms del titular",titular,M,AW*0.66-1); camp("DNI / NIE",pv.dni||"",M+AW*0.66+1,AW*0.34-1); y+=14;
+  camp("Adreça",s?cp.adr:"",M,AW); y+=14;
+  camp("Codi postal",s?cp.cp:"",M,AW*0.2-1); camp("Població",s?cp.pob:"",M+AW*0.2+1,AW*0.46-1); camp("Telèfon",s?(s.tel||""):"",M+AW*0.66+2,AW*0.34-2); y+=15;
+  // IBAN en caselles grans
+  doc.setFont("helvetica","bold"); doc.setFontSize(7.6); doc.setTextColor(...gris); txt("Compte bancari (IBAN) · 24 caràcters, comença per ES",M,y+2.5); y+=4;
+  const ib=(pv.iban||"").toUpperCase().replace(/\s/g,""), gap=1.6, bw=(AW-5*gap)/24;
+  for(let k=0;k<24;k++){ const x=M+k*bw+Math.floor(k/4)*gap; doc.setDrawColor(...linia); doc.setLineWidth(0.35); doc.setFillColor(255,255,255); doc.rect(x,y,bw,10,"FD");
+    if(ib[k]){ doc.setFont("courier","bold"); doc.setFontSize(13); doc.setTextColor(...fosc); txt(ib[k],x+bw/2,y+7,{align:"center"}); } }
+  y+=13;
+  camp("Codi BIC / SWIFT (opcional)","",M,AW*0.34-1); doc.setDrawColor(...linia); doc.roundedRect(M+AW*0.34+1,y,AW*0.66-1,12,1,1);
+  doc.setFont("helvetica","bold"); doc.setFontSize(7.6); doc.setTextColor(...gris); txt("Tipus de pagament",M+AW*0.34+3,y+3.6);
+  casella(M+AW*0.34+3,y+5.6,true,"Recurrent"); casella(M+AW*0.34+40,y+5.6,false,"Únic"); y+=16;
+  sec("3. PERSONA USUÀRIA I SERVEIS QUE ES COBREN");
+  camp("Persona usuària (si no és la titular)",s?nomComplet(s)+" · núm. "+s.num:"",M,AW*0.62-1); camp("Casal",s?casal(s.casal).nom:"",M+AW*0.62+1,AW*0.38-1); y+=14;
+  const acts=s?activitatsDe(sid).filter(a=>Number(a.preu)>0&&!deProva(a,sid)):[];
+  const ap=s&&D.apats&&D.apats.reserves.some(r=>r.soci===sid&&(typeof resVigent!=="function"||resVigent(r)));
+  doc.setFillColor(...fons); const files=acts.map(a=>[a.nom,horari(a),eur(a.preu)+(esPunt(a)?" (un sol cop)":" / mes")]).concat(ap?[["Àpats en companyia","Dies reservats","Segons els dinars del mes"]]:[]);
+  const nf=Math.max(files.length,s?1:2), th=8+nf*6.5; doc.roundedRect(M,y,AW,th,1.5,1.5,"F");
+  doc.setFont("helvetica","bold"); doc.setFontSize(7.6); doc.setTextColor(...gris); txt("Concepte",M+3,y+5); txt("Horari",M+AW*0.45,y+5); txt("Import",M+AW-3,y+5,{align:"right"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(10.5); doc.setTextColor(...fosc);
+  if(files.length) files.forEach((r,i)=>{ const yy=y+11+i*6.5; txt(doc.splitTextToSize(r[0],AW*0.43)[0],M+3,yy); doc.setFontSize(9); txt(doc.splitTextToSize(r[1],AW*0.33)[0],M+AW*0.45,yy); doc.setFontSize(10.5); txt(r[2],M+AW-3,yy,{align:"right"}); });
+  else for(let i=0;i<nf;i++){ doc.setDrawColor(...linia); doc.line(M+3,y+12+i*6.5,M+AW-3,y+12+i*6.5); }
+  y+=th+3;
+  doc.setFont("helvetica","normal"); doc.setFontSize(8.6); doc.setTextColor(...fosc);
+  const LEG="Mitjançant la signatura d'aquesta ordre de domiciliació, el deutor autoritza (A) el creditor a enviar instruccions a l'entitat del deutor per carregar el seu compte i (B) l'entitat a efectuar els càrrecs al seu compte seguint les instruccions del creditor. Com a part dels seus drets, el deutor està legitimat al reemborsament per la seva entitat en els termes i condicions del contracte subscrit amb aquesta. La sol·licitud de reemborsament s'haurà d'efectuar dins de les vuit setmanes que segueixen a la data de càrrec en compte. Podeu obtenir informació addicional sobre els vostres drets a la vostra entitat financera. (Text en castellà a la pàgina 2.)";
+  const ll=doc.splitTextToSize(LEG,AW); ll.forEach((l,i)=>txt(l,M,y+i*3.7)); y+=ll.length*3.7+3;
+  camp("Lloc i data",s?"Sant Pere de Ribes, ____ / ____ / 20____":"",M,AW*0.5-1,22); camp("Signatura del titular del compte","",M+AW*0.5+1,AW*0.5-1,22); y+=25;
+  doc.setFont("helvetica","normal"); doc.setFontSize(8); doc.setTextColor(...gris);
+  txt(doc.splitTextToSize("Cal emplenar tots els camps. Un cop signada, lliureu aquesta ordre al casal, que la guardarà. Per anul·lar-la o canviar el compte, comuniqueu-ho al casal.",AW),M,Math.min(y+2,279));
+
+  // ===================== PÀGINA 2: CASTELLÀ I PROTECCIÓ DE DADES =====================
+  doc.addPage(); capcal("INFORMACIÓ COMPLEMENTÀRIA","Text legal en castellà i protecció de dades");
+  sec("ORDEN DE DOMICILIACIÓN SEPA (CASTELLANO)");
+  doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...fosc);
+  const ES="Mediante la firma de esta orden de domiciliación, el deudor autoriza (A) al acreedor a enviar instrucciones a la entidad del deudor para adeudar su cuenta y (B) a la entidad para efectuar los adeudos en su cuenta siguiendo las instrucciones del acreedor. Como parte de sus derechos, el deudor está legitimado al reembolso por su entidad en los términos y condiciones del contrato suscrito con la misma. La solicitud de reembolso deberá efectuarse dentro de las ocho semanas que siguen a la fecha de adeudo en cuenta. Puede obtener información adicional sobre sus derechos en su entidad financiera.";
+  const le=doc.splitTextToSize(ES,AW); y+=3; le.forEach((l,i)=>txt(l,M,y+i*4)); y+=le.length*4+5;
+  sec("INFORMACIÓ SOBRE PROTECCIÓ DE DADES");
+  const RG=[["Responsable",c.nom+" (NIF "+c.nif+"), "+c.adreca+", "+c.pob+"."],
+    ["Finalitat","Gestionar el cobrament per domiciliació bancària de les activitats i els serveis del casal que la persona usuària ha sol·licitat, emetre els rebuts i atendre'n les incidències (retorns i reclamacions)."],
+    ["Base jurídica","L'execució del servei sol·licitat (article 6.1.b del Reglament general de protecció de dades, RGPD) i el compliment de les obligacions legals comptables i fiscals (article 6.1.c)."],
+    ["Dades","Nom i cognoms, DNI/NIE, adreça, telèfon, compte bancari (IBAN) i serveis contractats."],
+    ["Destinataris","L'entitat bancària de la Fundació, per tramitar els càrrecs, i les administracions públiques quan ho exigeixi la llei. No es fan transferències internacionals de dades."],
+    ["Conservació","Mentre la persona sigui usuària del servei i, després, durant els terminis legals de conservació de la documentació comptable i fiscal."],
+    ["Drets","Podeu exercir els drets d'accés, rectificació, supressió, oposició, limitació del tractament i portabilitat adreçant-vos al casal o per escrit a "+c.nom+", "+c.adreca+", "+c.pob+", amb còpia del DNI. També podeu presentar una reclamació davant l'Autoritat Catalana de Protecció de Dades (apdcat.gencat.cat)."]];
+  RG.forEach(([k,v])=>{ const l=doc.splitTextToSize(v,AW-36); doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(...gris); txt(k,M,y+3.6);
+    doc.setFont("helvetica","normal"); doc.setFontSize(9.5); doc.setTextColor(...fosc); l.forEach((x,i)=>txt(x,M+36,y+3.6+i*4.3)); y+=l.length*4.3+2.6; doc.setDrawColor(...linia); doc.setLineWidth(0.2); doc.line(M,y,W-M,y); y+=1.5; });
+  y+=4; casella(M,y,false,"He estat informat/da sobre el tractament de les meves dades personals i bancàries."); y+=9;
+  camp("Nom i cognoms",titular,M,AW*0.5-1,14); camp("Data i signatura","",M+AW*0.5+1,AW*0.5-1,22); y+=26;
+  // peu de les dues pàgines
+  const np=doc.getNumberOfPages();
+  for(let i=1;i<=np;i++){ doc.setPage(i); doc.setDrawColor(...linia); doc.setLineWidth(0.3); doc.line(M,285,W-M,285); doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...gris);
+    txt((s?"Conté dades personals: guardeu-la en un lloc segur. · ":"")+"Mandat "+(refMandat(s)||"en blanc")+" · Generat el "+fdLlarga(isoAvui()),M,289); txt("Pàgina "+i+" de "+np,W-M,289,{align:"right"}); }
   if(s) logCanvi("Full SEPA generat",nomComplet(s)); save();
   await desaPDF(doc,(s?"Mandat SEPA "+refMandat(s)+" "+nomComplet(s):"Mandat SEPA en blanc")+".pdf");
 }
@@ -2796,8 +2832,74 @@ VIEWS.informes = () => {
     '<p class="note" style="margin:0">Cada comanda té el seu full en PDF amb qui l\'ha demanada, qui l\'ha aprovada i la recepció.</p></section>';
   if(!S.rSec.length) rep+='<div class="empty">Tria almenys un apartat per veure l\'informe.</div>';
   return '<div class="head no-print"><div><div class="eyebrow">Contracte 01040604/2026/9 · Ajuntament de Sant Pere de Ribes</div><h1>Informes i justificació</h1><p>Tria el període i els apartats. Pots imprimir l\'informe o descarregar-lo.</p></div></div>'+
-    ctrl+'<div id="report" class="report">'+rep+'</div>'+tanc;
+    ctrl+'<div id="report" class="report">'+rep+'</div>'+tanc+(can("absencies","C")?nvHTML():'');
 };
+/* ---------- Persones que fa temps que no vénen (ús intern: no entra a l'informe de l'Ajuntament) ---------- */
+const NV_DIES=[7,15,30,60,90,180];
+const NV_OPT=[["tel","Telèfon"],["ref","Persona de referència"],["act","Activitats on està inscrita"],["seg","Darrer seguiment o trucada"],["sol","Viu sola"],["edat","Edat"]];
+function nvFitxa(s){ const o=absInfo(s);
+  const t=(o.last?fdata(o.last):'Cap registrada'+(s.alta>INICI_CONTRACTE?' des de l\'alta':''));
+  if(s.baixa) return t;
+  return t+' · fa <b class="num">'+o.d+'</b> '+(o.d===1?'dia':'dies')+(o.d>ABS_AVIS?' <span class="chip crit">Més de '+ABS_AVIS+' dies sense venir</span>':o.d>15?' <span class="chip crit">Més de 15 dies</span>':o.d>7?' <span class="chip warn">Més de 7 dies</span>':''); }
+function nvDades(){ return absTotes(S.nvMin||ABS_AVIS).map(o=>{ const sg=D.seguiments.filter(x=>x.soci===o.s.id).sort((a,b)=>b.data.localeCompare(a.data))[0]; return Object.assign({},o,{acts:activitatsDe(o.s.id).map(a=>a.nom),sg}); }); }
+function nvCols(){ const op=S.nvOpt||["tel","ref","act","seg"], on=k=>op.includes(k);
+  return [["Persona",o=>nomComplet(o.s)+" ("+o.s.num+")",52],["Casal",o=>casal(o.s.casal).curt,22],
+    on("tel")&&["Telèfon",o=>fTel(o.s.tel)||"—",25],on("ref")&&["Persona de referència",o=>o.s.contacte||"—",45],
+    ["Darrera vegada",o=>o.last?fdata(o.last):"Cap registrada",26],["Dies",o=>String(o.d),13],
+    on("act")&&["Activitats",o=>o.acts.join(", ")||"—",58],on("seg")&&["Darrer seguiment",o=>o.sg?fdata(o.sg.data)+" · "+o.sg.tipus:"—",42],
+    on("sol")&&["Viu sola",o=>o.s.viuSol?"Sí":"No",15],on("edat")&&["Edat",o=>String(edat(o.s)),12]].filter(Boolean); }
+function nvHTML(){
+  if(!S.nvOpt) S.nvOpt=["tel","ref","act","seg"]; const min=S.nvMin||ABS_AVIS, L=nvDades(), C=nvCols();
+  return '<section class="panel no-print" id="nvPanel"><div class="panel-h"><div><div class="eyebrow">Seguiment · ús intern</div><h2>Persones que fa temps que no vénen</h2><p style="margin:2px 0 0;color:var(--muted);font-size:14px">Conté dades personals: no forma part de l\'informe per a l\'Ajuntament.</p></div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="nvCp"'+(L.length?'':' disabled')+'>Copiar</button><button class="btn sm primary" id="nvPdf"'+(L.length?'':' disabled')+'>Descarregar PDF</button></div></div>'+
+    '<div><div class="section-t" style="margin-bottom:8px">Fa més de</div><div class="filters">'+NV_DIES.map(n=>'<button data-nvm="'+n+'" aria-pressed="'+(n===min)+'">'+n+' dies</button>').join("")+'</div></div>'+
+    '<div><div class="section-t" style="margin-bottom:8px">Dades que hi surten</div><div class="rep-secs">'+NV_OPT.map(x=>'<label class="check"><input type="checkbox" data-nvo="'+x[0]+'"'+(S.nvOpt.includes(x[0])?' checked':'')+'>'+x[1]+'</label>').join("")+'</div></div>'+
+    (L.length?'<p style="margin:0"><b>'+L.length+'</b> '+(L.length===1?'persona':'persones')+(S.casal==="tots"?' dels dos casals':' del '+esc(casal(S.casal).nom))+' fa més de '+min+' dies que no vénen.</p>'+
+      '<div class="tablewrap" style="border:0"><table><thead><tr>'+C.map(c=>'<th>'+c[0]+'</th>').join("")+'</tr></thead><tbody>'+
+      L.map(o=>'<tr>'+C.map(c=>{ const v=c[1](o);
+        if(c[0]==="Persona") return '<td><button class="abs-n" data-nvp="'+o.s.id+'">'+esc(v)+'</button></td>';
+        if(c[0]==="Telèfon"&&o.s.tel) return '<td class="num" style="white-space:nowrap"><a href="tel:+34'+esc(String(o.s.tel).replace(/\D/g,""))+'">'+esc(v)+'</a></td>';
+        if(c[0]==="Dies") return '<td class="num"><span class="chip '+(o.d>15?'crit':'warn')+'">'+esc(v)+'</span></td>';
+        return '<td>'+esc(v)+'</td>'; }).join("")+'</tr>').join("")+'</tbody></table></div>'
+    :'<div class="empty">Cap persona fa més de '+min+' dies que no ve.</div>')+
+    '<p class="note" style="margin:0">Compta qualsevol registre: arribada al casal, assistència a una activitat o àpat servit. Si no n\'hi ha cap, es compta des de l\'alta. No hi surten les persones donades de baixa.</p></section>';
+}
+function bindNv(){
+  if(!$("#nvPanel")) return;
+  document.querySelectorAll("[data-nvm]").forEach(b=>b.onclick=()=>{ S.nvMin=Number(b.dataset.nvm); render(); setTimeout(()=>{ const p=$("#nvPanel"); if(p) p.scrollIntoView({block:"start"}); },30); });
+  document.querySelectorAll("[data-nvo]").forEach(x=>x.onchange=()=>{ const k=x.dataset.nvo; S.nvOpt = x.checked ? NV_OPT.map(y=>y[0]).filter(y=>y===k||S.nvOpt.includes(y)) : S.nvOpt.filter(y=>y!==k); render(); setTimeout(()=>{ const p=$("#nvPanel"); if(p) p.scrollIntoView({block:"start"}); },30); });
+  document.querySelectorAll("[data-nvp]").forEach(b=>b.onclick=()=>fitxaSoci(b.dataset.nvp));
+  const cp=$("#nvCp"); if(cp) cp.onclick=()=>{ const C=nvCols(); copiar(csv([["Persones que fa més de "+(S.nvMin||ABS_AVIS)+" dies que no vénen","Generat el "+isoAvui()],C.map(c=>c[0])].concat(nvDades().map(o=>C.map(c=>c[1](o)))))); };
+  const pb=$("#nvPdf"); if(pb) pb.onclick=()=>pdfNv();
+}
+async function pdfNv(){
+  const L=nvDades(), C=nvCols(), min=S.nvMin||ABS_AVIS; if(!L.length) return;
+  let JsPDF; try{ JsPDF=await carregaJsPDF(); }catch(e){ toast("No s'ha pogut preparar el PDF. Comprova la connexió."); return; }
+  const doc=new JsPDF({unit:"mm",format:"a4",orientation:"landscape"}), W=297, H=210, M=12, AW=W-2*M;
+  const lila=[108,75,216], fosc=[43,27,92], gris=[107,95,160], linia=[228,220,247], fons=[246,243,253];
+  const txt=(t,x,y,o)=>doc.text(String(t==null?"":t),x,y,o||{});
+  const m1=await imgMida(LOGO_AM), tw=C.reduce((t,c)=>t+c[2],0), ws=C.map(c=>c[2]*AW/tw);
+  let y=0, pag=0;
+  const cap=()=>{ pag++; const h1=11, w1=h1*m1.w/m1.h; try{ doc.addImage(LOGO_AM,"PNG",M,9,w1,h1); }catch(e){}
+    doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.setTextColor(...fosc); txt("Persones que fa més de "+min+" dies que no vénen",W-M,15,{align:"right"});
+    doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(...gris); txt((S.casal==="tots"?"Casals de Ribes i Roquetes":casal(S.casal).nom)+" · "+L.length+(L.length===1?" persona":" persones")+" · a "+fdLlarga(isoAvui()),W-M,20.5,{align:"right"});
+    doc.setDrawColor(...lila); doc.setLineWidth(0.6); doc.line(M,24,W-M,24); y=30;
+    doc.setFillColor(...fosc); doc.rect(M,y,AW,7,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(8.4); doc.setTextColor(255,255,255);
+    let x=M; C.forEach((c,i)=>{ txt(c[0],x+1.6,y+4.8); x+=ws[i]; }); y+=7; };
+  const peu=()=>{ doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(...gris); doc.setDrawColor(...linia); doc.setLineWidth(0.3); doc.line(M,H-11,W-M,H-11);
+    txt("Conté dades personals: ús intern del casal. Guardeu-lo en un lloc segur i destruïu-lo quan ja no calgui. · Fundació Ave Maria",M,H-7); txt("Pàgina "+pag,W-M,H-7,{align:"right"}); };
+  cap();
+  L.forEach((o,k)=>{ doc.setFont("helvetica","normal"); doc.setFontSize(8.6);
+    const cel=C.map((c,i)=>doc.splitTextToSize(c[1](o),ws[i]-3).slice(0,3)), h=Math.max(...cel.map(l=>l.length))*3.8+3.2;
+    if(y+h>H-14){ peu(); doc.addPage(); cap(); doc.setFont("helvetica","normal"); doc.setFontSize(8.6); }
+    if(k%2){ doc.setFillColor(...fons); doc.rect(M,y,AW,h,"F"); }
+    let x=M; cel.forEach((ls,i)=>{ const dies=C[i][0]==="Dies";
+      doc.setFont("helvetica",(i===0||dies)?"bold":"normal"); doc.setTextColor(...(dies&&o.d>15?[180,35,24]:fosc));
+      ls.forEach((l,j)=>txt(l,x+1.6,y+4.4+j*3.8)); x+=ws[i]; });
+    doc.setDrawColor(...linia); doc.setLineWidth(0.2); doc.line(M,y+h,W-M,y+h); y+=h; });
+  peu();
+  desaPDF(doc,"Persones sense venir mes de "+min+" dies "+isoAvui()+".pdf");
+}
 const REP_CSS='body{font-family:Nunito,Arial,sans-serif;color:#222;margin:24px;font-size:13px}h1{font-size:22px;margin:6px 0}h2{font-size:16px;margin:0}.rep-logos{display:flex;justify-content:space-between;align-items:center}.rep-logos img{height:56px}.rep-print p{margin:0 0 6px;color:#555}.rep-per{margin:10px 0 14px;padding:8px 10px;background:#f3f0fa;border-radius:6px}.panel{border:1px solid #ddd;border-radius:8px;padding:12px;margin-bottom:12px;break-inside:avoid}.panel.llarg{break-inside:auto}.part-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.part-b{background:#f7f5fc;border-radius:6px;padding:6px 8px;break-inside:avoid;font-size:11.5px}.part-b ol{margin:4px 0 0;padding-left:18px}h3{font-size:13px;margin:10px 0 4px}.panel-h{margin-bottom:8px}.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#666}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.kpi{border:1px solid #e5e5e5;border-radius:6px;padding:8px}.kpi .label,.kpi .sub{font-size:11px;color:#555}.kpi .val{font-size:20px!important;font-weight:800}table{width:100%;border-collapse:collapse;margin:6px 0}th,td{border-bottom:1px solid #e5e5e5;padding:5px 6px;text-align:left;font-size:12px}th{background:#f5f5f5;font-size:10.5px;text-transform:uppercase}.rep-per .print-only{display:inline}.note{font-size:11px;color:#555}.bar{height:6px;background:#eee;border-radius:3px}.bar i{display:block;height:100%;background:#6C4BD8;border-radius:3px}.chip{font-size:11px}.print-only{display:block}.no-print,button{display:none!important}.imp{display:inline-block!important;margin:0 0 12px;padding:8px 14px;font:inherit;border:1px solid #6C4BD8;color:#6C4BD8;background:#fff;border-radius:6px;cursor:pointer}@media print{.imp{display:none!important}body{margin:0}}';
 function htmlInforme(){
   const r=document.getElementById("report").cloneNode(true);
@@ -2830,6 +2932,7 @@ BIND.informes = () => {
   cp("cpCo",()=>copiar(csv([["Període",a+" a "+b],["Núm.","Data","Casal","Proveïdor","Demanada per","Aprovada per","Estat","Import"]].concat(R.co.L.map(c=>[c.num,c.creat.slice(0,10),casal(c.casal).curt,provC(c.prov).nom,c.per,c.resol?c.resol.per:"",EST_C[c.estat][0],n2(totalC(c))])))));
   document.querySelectorAll("[data-tmes]").forEach(x=>x.onclick=()=>{ const m=x.dataset.tmes; overlay(hdr("Tancar "+nomMes(m),"Justificació")+'<p style="margin:0">Un cop tancat, no es podran canviar els rebuts ni les dades d\'aquest mes. És el que es justifica a l\'Ajuntament.</p><div class="m-f"><button class="btn ghost" data-close>Cancel·lar</button><button class="btn primary" id="okTM">Tancar el mes</button></div>'); $("#okTM").onclick=()=>{ D.mesosTancats[m]={data:isoAvui(),per:nomT(ME)}; publicarMes(m); logCanvi("Tancament mensual",nomMes(m)); save(); closeOverlay(); toast(nomMes(m)+" tancat i publicat per a l'Ajuntament."); render(); }; });
   document.querySelectorAll("[data-rmes]").forEach(x=>x.onclick=()=>{ const m=x.dataset.rmes; confirmMotiu("Reobrir "+nomMes(m),"Les dades del mes es podran tornar a modificar. Si ja l'has justificat, caldrà enviar-ne una versió corregida a l'Ajuntament.","Reobrir",mo=>{ delete D.mesosTancats[m]; logCanvi("Reobertura de mes",nomMes(m),mo); save(); toast(nomMes(m)+" reobert."); render(); }); });
+  bindNv();
 };
 function rebutsPendents(){
   const R=dadesInforme(), rb=D.rebuts.filter(r=>R.ms.includes(r.mes)&&!r.pagat);
